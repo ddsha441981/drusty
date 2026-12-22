@@ -1,0 +1,49 @@
+# ── Engineering-system docs (kept local-only; code repo starts clean) ──
+/AGENTS.md
+/DECISIONS.md
+/MEMORY.md
+/README.md
+/WORKFLOWS.md
+/agents/
+/backlog/
+/ci/
+/references/
+/skills-mcp/
+/standards/
+
+# ── Secrets & local env (never commit) ──
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ── Rust ──
+/target/
+**/target/
+Cargo.lock.bak
+
+# ── Panel (TypeScript/Vite) ──
+node_modules/
+dist/
+.vite/
+
+# ── Kotlin / Android ──
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+
+# ── Fixtures & recordings (real caller data never in git) ──
+.fixtures/
+*.wav
+*.mp3
+*.ogg
+recordings/
+
+# ── OS / editor ──
+.DS_Store
+.idea/
+.vscode/
+*.swp
