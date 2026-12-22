@@ -1,4 +1,4 @@
-## Unreleased ([d5baa11..438f4d2](https://github.com/ddsha441981/drusty/compare/d5baa11..438f4d2))
+## Unreleased ([d5baa11..ae3e833](https://github.com/ddsha441981/drusty/compare/d5baa11..ae3e833))
 #### CI
 - **(actions)** mark T-003 done after CI verification [T-003] - ([cfc596d](https://github.com/ddsha441981/drusty/commit/cfc596d438c169ab9d2f64c32c1c3ccac4e7d84e)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(actions)** grant pull-requests read scope for gitleaks on PRs [T-003] - ([3b159c5](https://github.com/ddsha441981/drusty/commit/3b159c5dc217794e5efccf378fe93e2d7d383db9)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -20,6 +20,7 @@
 - **(workspace)** add core purity grep gate script [T-001] - ([6c6639b](https://github.com/ddsha441981/drusty/commit/6c6639bbe82f394c7499e902ee05914aaf785a46)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** scaffold cargo workspace with crate skeletons [T-001] - ([f036f5e](https://github.com/ddsha441981/drusty/commit/f036f5efe5ad2fbb0d7868900f8b350e11b12263)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Documentation
+- **(changelog)** regenerate from conventional commits [T-013] - ([e063a3c](https://github.com/ddsha441981/drusty/commit/e063a3cac65badf83c112e5bd7d19bbdfd6e3d10)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-011] - ([b18b547](https://github.com/ddsha441981/drusty/commit/b18b547d73808b016f216b60fa29fb4f1aef5083)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-010] - ([902aa78](https://github.com/ddsha441981/drusty/commit/902aa785ddb87a2ac9ccf2080d61a3ab605b528f)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-009] - ([7e7a97a](https://github.com/ddsha441981/drusty/commit/7e7a97aefd2a40c47e0669f9c40a9c39acdc85b9)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -30,6 +31,7 @@
 - **(readme)** note telephony port and adapter skeleton in status [T-009] - ([1907079](https://github.com/ddsha441981/drusty/commit/1907079cc0adfa3ee7df4636dd90dc7978bbebc1)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(root)** verify quick-start commands and doc links [T-007] - ([1650840](https://github.com/ddsha441981/drusty/commit/165084032cd0b2e64f3f38c7200f7ba94e5bd92d)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Features
+- **(adapters-twilio)** dial app identity voip leg with owner loop-guard [T-014] - ([a062bb3](https://github.com/ddsha441981/drusty/commit/a062bb3e85dea03c6d0bfc7a4676ebf9e2cdf020)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(domain-core)** total call-session state machine with events [T-013] - ([9a1d2df](https://github.com/ddsha441981/drusty/commit/9a1d2dfc9e89b35465dbb90b6e4b995176412803)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** two-way echo bot over media streams [T-012] - ([32cdb64](https://github.com/ddsha441981/drusty/commit/32cdb64e8051cc9f3c138ea70309f148f939083a)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** media streams websocket with mulaw codec and bounded channels [T-011] - ([6061bea](https://github.com/ddsha441981/drusty/commit/6061beac88af57c0d81428618d56f51a7fa0386d)) - [@ddsha441981](https://github.com/ddsha441981)
