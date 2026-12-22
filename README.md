@@ -13,8 +13,9 @@ briefing before the call bridges). The architecture is hexagonal
 
 ## Status
 
-Early development. Code lands ticket by ticket — first up: workspace scaffold
-(`T-001`). See [CHANGELOG.md](CHANGELOG.md) for history.
+Early development. Code lands ticket by ticket — the Cargo workspace, gate
+configs, CI, Postgres baseline schema, gateway config and observability
+baseline are in. See [CHANGELOG.md](CHANGELOG.md) for history.
 
 ## Stack
 
@@ -31,7 +32,7 @@ Early development. Code lands ticket by ticket — first up: workspace scaffold
 crates/
   domain-core/   # call session state machine, mode/policy types — pure, no I/O
   ports/         # trait definitions: Telephony, Asr, Tts, Brain, Storage, Notify, PiiVault
-  adapters/      # provider adapters: twilio, exotel, deepgram, sarvam, ollama, pg, fcm
+  adapters/      # provider adapters: twilio, deepgram, sarvam, ollama, pg, fcm (exotel lands T-082)
   router/        # provider pool, strategies, circuit breaker, metering, degradation ladder
   pii-guard/     # vault (AES-GCM), alias tokens, scrubber
   policy/        # mode registry, call-flow control, decision engine
@@ -51,8 +52,17 @@ Prerequisites: Rust (stable), Docker, Node LTS, JDK 17 + Android SDK,
 ```bash
 just          # list recipes
 just build    # cargo build --workspace
-just check    # fmt check + clippy + tests + commit lint
+just check    # fmt check + clippy + tests + purity + deny + secrets + commit lint
 just changelog  # regenerate CHANGELOG.md from conventional commits
+```
+
+Local quick start (see WORKFLOWS.md §2 for the full setup):
+
+```bash
+docker compose up -d db      # Postgres 16 on host port 5433
+cp .env.example .env         # fill MASTER_KEY: openssl rand -base64 32
+sqlx migrate run             # applies migrations/0001_baseline
+cargo run --bin gateway      # /health on http://127.0.0.1:8080/health
 ```
 
 Commits follow Conventional Commits and reference a ticket ID
