@@ -1,12 +1,13 @@
-//! Gateway binary (T-006/T-010/T-011/T-012/T-014): JSON tracing, `/health`,
-//! signed inbound webhook with owner loop guard and Media Streams WebSocket
-//! with the echo session app.
+//! Gateway binary (T-006/T-010/T-011/T-012/T-014/T-015): JSON tracing,
+//! `/health`, signed inbound webhook with owner loop guard, failsafe fallback +
+//! voicemail routes and Media Streams WebSocket with the echo session app.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gateway::echo;
+use gateway::fallback;
 use gateway::health;
 use gateway::media;
 use gateway::telemetry;
@@ -77,7 +78,8 @@ async fn main() {
     };
     tracing::info!(%addr, echo_delay_ms, "listening");
     let app = health::router()
-        .merge(webhook::router(state))
+        .merge(webhook::router(state.clone()))
+        .merge(fallback::router(state))
         .merge(media::router(echo::factory(Duration::from_millis(
             echo_delay_ms,
         ))));

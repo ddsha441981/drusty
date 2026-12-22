@@ -17,7 +17,7 @@ use axum::Router;
 use ports::telephony::{AppIdentity, CallSid, InboundParams, Telephony, TwiML};
 
 /// Maximum accepted webhook body size (provider form posts are a few KB).
-const MAX_BODY_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_BODY_BYTES: usize = 64 * 1024;
 
 /// v1 single seeded tenant (ADR-013); the SaaS flip replaces this with a lookup.
 const DEFAULT_TENANT: &str = "personal";
@@ -60,12 +60,7 @@ async fn inbound(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let Some(signature) = headers
-        .get(twilio::signature::SIGNATURE_HEADER)
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-    else {
+    let Some(signature) = request_signature(&headers) else {
         return reject("missing_signature", StatusCode::FORBIDDEN);
     };
 
@@ -130,7 +125,7 @@ async fn inbound(
     }
 }
 
-fn twiml_response(twiml: TwiML) -> Response {
+pub(crate) fn twiml_response(twiml: TwiML) -> Response {
     (
         StatusCode::OK,
         [(header::CONTENT_TYPE, "text/xml; charset=utf-8")],
@@ -153,7 +148,7 @@ fn digits_only(raw: &str) -> String {
     raw.chars().filter(char::is_ascii_digit).collect()
 }
 
-fn reject(reason: &'static str, status: StatusCode) -> Response {
+pub(crate) fn reject(reason: &'static str, status: StatusCode) -> Response {
     tracing::warn!(
         event = "security",
         kind = "inbound_webhook_rejected",
@@ -164,13 +159,22 @@ fn reject(reason: &'static str, status: StatusCode) -> Response {
     (status, "rejected").into_response()
 }
 
-fn parse_form(body: &[u8]) -> BTreeMap<String, String> {
+/// Extracts the provider signature header when present and non-empty.
+pub(crate) fn request_signature(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(twilio::signature::SIGNATURE_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+pub(crate) fn parse_form(body: &[u8]) -> BTreeMap<String, String> {
     form_urlencoded::parse(body)
         .map(|(key, value)| (key.into_owned(), value.into_owned()))
         .collect()
 }
 
-fn signed_url(public_url: &str, uri: &Uri) -> String {
+pub(crate) fn signed_url(public_url: &str, uri: &Uri) -> String {
     let base = public_url.trim_end_matches('/');
     match uri.query() {
         Some(query) => format!("{base}{}?{query}", uri.path()),
@@ -204,14 +208,12 @@ fn stream_params() -> BTreeMap<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-    use std::sync::{Mutex, OnceLock};
-
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
 
     use super::*;
+    use crate::test_log::{capture_logs, captured_text};
 
     const TOKEN: &str = "test-auth-token-0123456789";
     const ACCOUNT_SID: &str = "AC00000000000000000000000000000001";
@@ -222,49 +224,6 @@ mod tests {
     const MISSING_CALL_SID_SIG: &str = "mtBiaucowJXlgg0axhysPScSCpE=";
     const BAD_CALL_SID_SIG: &str = "7OE64TbT5HIU/kQEVswngwb5/AY=";
     const EMPTY_CALL_SID_SIG: &str = "9zeEjCr083yvQRmAVdXPD7HaY24=";
-
-    static LOGS: OnceLock<Arc<Mutex<Vec<u8>>>> = OnceLock::new();
-
-    #[derive(Clone, Default)]
-    struct Capture(Arc<Mutex<Vec<u8>>>);
-
-    /// Installs one global JSON subscriber for the test binary and returns the
-    /// shared log buffer (avoids per-thread subscriber races).
-    fn capture_logs() -> &'static Arc<Mutex<Vec<u8>>> {
-        LOGS.get_or_init(|| {
-            let buf = Arc::new(Mutex::new(Vec::new()));
-            let writer = Capture(buf.clone());
-            let subscriber = tracing_subscriber::fmt()
-                .json()
-                .with_writer(move || writer.clone())
-                .finish();
-            let _ = tracing::subscriber::set_global_default(subscriber);
-            buf
-        })
-    }
-
-    fn captured_text() -> String {
-        let Some(buf) = LOGS.get() else {
-            return String::new();
-        };
-        match buf.lock() {
-            Ok(inner) => String::from_utf8_lossy(&inner).into_owned(),
-            Err(_) => String::new(),
-        }
-    }
-
-    impl Write for Capture {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            if let Ok(mut inner) = self.0.lock() {
-                inner.extend_from_slice(buf);
-            }
-            Ok(buf.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
 
     fn state_with(public_url: &str) -> Option<InboundState> {
         state_with_owner(public_url, None)

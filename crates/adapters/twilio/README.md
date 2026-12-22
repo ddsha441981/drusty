@@ -20,6 +20,9 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
   waiting (`startConferenceOnEnter=false`), owner joins starting/ending it
   (`startConferenceOnEnter=true`, `endConferenceOnExit=true`) (T-014, wired
   in T-048).
+- `twiml::failsafe` (`Failsafe`) — `<Dial timeout="20"><Client>owner-app</Client></Dial><Record transcribe="false" action="/telephony/voicemail"/>`
+  for the failsafe `FallbackUrl`; `twiml::voicemail_ack` →
+  `<Response><Hangup/></Response>` for the record action (T-015).
 
 `Client::dial_app_twiml` renders the loop-guard answer; `dial_app_identity`,
 `hangup` and `play_to_owner_leg` remain `Unsupported` until the REST-backed

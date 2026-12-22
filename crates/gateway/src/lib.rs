@@ -2,8 +2,12 @@
 
 pub mod config;
 pub mod echo;
+pub mod fallback;
 pub mod health;
 pub mod media;
 pub mod mulaw;
 pub mod telemetry;
+#[cfg(test)]
+mod test_log;
+pub mod watchdog;
 pub mod webhook;
