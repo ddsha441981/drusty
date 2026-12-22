@@ -47,7 +47,10 @@ app/             # Kotlin companion app
 ## Development
 
 Prerequisites: Rust (stable), Docker, Node LTS, JDK 17 + Android SDK,
-[`just`](https://github.com/casey/just), [`cog`](https://github.com/cocogitto/cocogitto).
+[`just`](https://github.com/casey/just), [`cog`](https://github.com/cocogitto/cocogitto),
+[`pre-commit`](https://pre-commit.com). After cloning, enable the local hooks once:
+`pre-commit install && pre-commit install --hook-type commit-msg` (fmt, gitleaks,
+ticket-ID commit check, loop-guard).
 
 ```bash
 just          # list recipes
