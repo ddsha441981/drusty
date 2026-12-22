@@ -1,9 +1,11 @@
-//! Gateway binary (T-006/T-010/T-011): JSON tracing, `/health`, signed inbound
-//! webhook and Media Streams WebSocket.
+//! Gateway binary (T-006/T-010/T-011/T-012): JSON tracing, `/health`, signed
+//! inbound webhook and Media Streams WebSocket with the echo session app.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
+use gateway::echo;
 use gateway::health;
 use gateway::media;
 use gateway::telemetry;
@@ -46,10 +48,22 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    tracing::info!(%addr, "listening");
+    let echo_delay_ms = match std::env::var("GATEWAY_ECHO_DELAY_MS") {
+        Ok(raw) => match raw.parse::<u64>() {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::error!(%err, "invalid GATEWAY_ECHO_DELAY_MS");
+                std::process::exit(1);
+            }
+        },
+        Err(_) => echo::DEFAULT_DELAY_MS,
+    };
+    tracing::info!(%addr, echo_delay_ms, "listening");
     let app = health::router()
         .merge(webhook::router(state))
-        .merge(media::router(media::noop_factory()));
+        .merge(media::router(echo::factory(Duration::from_millis(
+            echo_delay_ms,
+        ))));
     if let Err(err) = axum::serve(listener, app).await {
         tracing::error!(%err, "server error");
         std::process::exit(1);

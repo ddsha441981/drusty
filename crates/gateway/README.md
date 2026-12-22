@@ -41,3 +41,18 @@ ASCII alphanumerics). Implements the verified F-06 protocol
 
 Env: `GATEWAY_PUBLIC_URL` must be `https://...` — the T-010 webhook derives
 `wss://{host}/gateway/media/{call_sid}` from it.
+
+## Echo bot (T-012)
+
+`src/echo.rs` — the session app wired into `media::router` by `echo::factory(delay)`:
+
+- `DelayQueue`: bounded FIFO delay line (`MAX_QUEUED_FRAMES = 64`, oldest
+  dropped when full) releasing each frame `delay` after arrival.
+- `echo::run`: reads inbound `AudioFrame`s, queues them, and sends one
+  `Outbound::Audio` per 20 ms tick (`FRAME_INTERVAL`) — paced playout, never a
+  burst. Default delay `GATEWAY_ECHO_DELAY_MS` = 1000 ms.
+- Stage timer: every 50 echoed frames logs `echo latency` with `frames_echoed`,
+  `max_latency_ms`, `budget_ms = 300`, `within_budget` (processing latency
+  excluding the deliberate delay); over budget logs `event =
+  "latency_budget_exceeded"` at WARN.
+- No business logic — pure loopback plumbing proof (pipeline arrives EPIC-04).
