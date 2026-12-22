@@ -1,0 +1,69 @@
+# drusty — AI Call Secretary
+
+> **TL;DR (Hinglish):** drusty ek personal AI call secretary hai — incoming phone calls cloud pe ek AI voice agent answer karta hai, mode system se caller ko screen karta hai, message leta hai, aur owner ko notification + VoIP takeover se handoff karta hai. Sab kuch browser admin panel se control hota hai.
+
+## Overview
+
+drusty forwards incoming SIM calls to a cloud number where a Rust voice agent
+answers with a streaming pipeline (VAD → ASR → LLM → TTS), screens the caller
+using a configurable mode system, takes messages, and hands the call to the
+owner through a notification + VoIP takeover flow (with a short whisper
+briefing before the call bridges). The architecture is hexagonal
+(ports & adapters) and multi-tenant-ready from day one.
+
+## Status
+
+Early development. Code lands ticket by ticket — first up: workspace scaffold
+(`T-001`). See [CHANGELOG.md](CHANGELOG.md) for history.
+
+## Stack
+
+| Layer | Technology |
+|---|---|
+| Voice server | Rust (stable, tokio + axum), hexagonal crates |
+| Companion app | Kotlin (Android, coroutines) |
+| Admin panel | TypeScript (strict) + Vite SPA |
+| Database | PostgreSQL 16 via sqlx |
+
+## Planned layout
+
+```
+crates/
+  domain-core/   # call session state machine, mode/policy types — pure, no I/O
+  ports/         # trait definitions: Telephony, Asr, Tts, Brain, Storage, Notify, PiiVault
+  adapters/      # provider adapters: twilio, exotel, deepgram, sarvam, ollama, pg, fcm
+  router/        # provider pool, strategies, circuit breaker, metering, degradation ladder
+  pii-guard/     # vault (AES-GCM), alias tokens, scrubber
+  policy/        # mode registry, call-flow control, decision engine
+  memory/        # transcripts, summaries, caller history (sqlx, tenant-scoped)
+  gateway/       # axum: webhooks, media streams WS, session orchestration
+  admin-api/     # REST + WS for panel
+  tenant/        # multi-tenant scoping middleware (stub in v1)
+panel/           # TypeScript SPA
+app/             # Kotlin companion app
+```
+
+## Development
+
+Prerequisites: Rust (stable), Docker, Node LTS, JDK 17 + Android SDK,
+[`just`](https://github.com/casey/just), [`cog`](https://github.com/cocogitto/cocogitto).
+
+```bash
+just          # list recipes
+just build    # cargo build --workspace
+just check    # fmt check + clippy + tests + commit lint
+just changelog  # regenerate CHANGELOG.md from conventional commits
+```
+
+Commits follow Conventional Commits and reference a ticket ID
+(e.g. `feat(gateway): two-way echo over media streams [T-012]`). Run
+`just changelog` to regenerate [CHANGELOG.md](CHANGELOG.md).
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+Proprietary — All Rights Reserved. This repository is private and the code is
+not shareable. See [LICENSE](LICENSE).

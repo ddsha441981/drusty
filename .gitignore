@@ -1,8 +1,8 @@
 # ── Engineering-system docs (kept local-only; code repo starts clean) ──
+/ENGINEERING.md
 /AGENTS.md
 /DECISIONS.md
 /MEMORY.md
-/README.md
 /WORKFLOWS.md
 /agents/
 /backlog/

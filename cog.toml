@@ -1,0 +1,24 @@
+# Cocogitto configuration — Conventional Commits + CHANGELOG generation.
+ignore_merge_commits = true
+branch_whitelist = ["main"]
+
+[commit_types]
+feat = { changelog_title = "Features" }
+fix = { changelog_title = "Bug Fixes" }
+chore = { changelog_title = "Chores" }
+docs = { changelog_title = "Documentation" }
+test = { changelog_title = "Tests" }
+refactor = { changelog_title = "Refactoring" }
+perf = { changelog_title = "Performance" }
+ci = { changelog_title = "CI" }
+spike = { changelog_title = "Spikes" }
+
+[changelog]
+path = "CHANGELOG.md"
+template = "remote"
+remote = "github.com"
+repository = "drusty"
+owner = "ddsha441981"
+authors = [
+  { signature = "ddsha441981", username = "ddsha441981" },
+]
