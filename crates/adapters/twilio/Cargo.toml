@@ -13,3 +13,8 @@ workspace = true
 [features]
 # Provider implementation + dependencies land behind opt-in features (default-off).
 default = []
+# Environment-backed config + client skeleton (T-009); operations land T-010/T-014.
+client = ["dep:thiserror"]
+
+[dependencies]
+thiserror = { version = "2", optional = true }
