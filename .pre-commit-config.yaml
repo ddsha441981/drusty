@@ -1,0 +1,43 @@
+# .pre-commit-config.yaml — wired at T-008 from ci/pre-commit-config.yaml
+# install: pip install pre-commit && pre-commit install (run once per clone)
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-added-large-files
+        args: [--maxkb=512]        # fixtures stay out of git by policy
+      - id: check-yaml
+      - id: check-toml
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.24.0
+    hooks:
+      - id: gitleaks                # G6 locally
+
+  - repo: local
+    hooks:
+      - id: rust-fmt
+        name: G1 cargo fmt
+        entry: cargo fmt --all --
+        language: system
+        types: [rust]
+        pass_filenames: false
+
+      - id: commit-msg-ticket
+        name: "G7 commit message must contain [T-xxx]"
+        language: pygrep
+        entry: '^(feat|fix|chore|docs|test|refactor|perf|ci|spike)\([a-z0-9-]+\): .+\[(T-\d{3}|EPIC-\d{2})\]'
+        # pygrep fails on a match by default; --negate makes it require the ticket-ID pattern.
+        args: [--negate]
+        stages: [commit-msg]
+
+      - id: no-owner-pstn-dial
+        name: "Loop-guard grep (ADR-003): no PSTN dial-out to owner in adapters"
+        language: pygrep
+        entry: 'dial_pstn|dial_to_sim'
+        files: 'crates/adapters/'
+        stages: [pre-commit]
