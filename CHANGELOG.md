@@ -1,4 +1,4 @@
-## Unreleased ([d5baa11..cfc596d](https://github.com/ddsha441981/drusty/compare/d5baa11..cfc596d))
+## Unreleased ([d5baa11..7c8d581](https://github.com/ddsha441981/drusty/compare/d5baa11..7c8d581))
 #### CI
 - **(actions)** mark T-003 done after CI verification [T-003] - ([cfc596d](https://github.com/ddsha441981/drusty/commit/cfc596d438c169ab9d2f64c32c1c3ccac4e7d84e)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(actions)** grant pull-requests read scope for gitleaks on PRs [T-003] - ([3b159c5](https://github.com/ddsha441981/drusty/commit/3b159c5dc217794e5efccf378fe93e2d7d383db9)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -12,5 +12,10 @@
 - **(workspace)** mark T-001 done after QA pass [T-001] - ([98a9605](https://github.com/ddsha441981/drusty/commit/98a960557e25d831e151ca6b5a8016f77c2d0c94)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** add core purity grep gate script [T-001] - ([6c6639b](https://github.com/ddsha441981/drusty/commit/6c6639bbe82f394c7499e902ee05914aaf785a46)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** scaffold cargo workspace with crate skeletons [T-001] - ([f036f5e](https://github.com/ddsha441981/drusty/commit/f036f5efe5ad2fbb0d7868900f8b350e11b12263)) - [@ddsha441981](https://github.com/ddsha441981)
+#### Documentation
+- **(changelog)** regenerate from conventional commits [T-003] - ([f822ad6](https://github.com/ddsha441981/drusty/commit/f822ad6c15ce0064effb0fd2ce5e70187492ca21)) - [@ddsha441981](https://github.com/ddsha441981)
+#### Features
+- **(memory)** mark T-004 done after QA pass [T-004] - ([7c8d581](https://github.com/ddsha441981/drusty/commit/7c8d58189c5143701666530c1b613fadfff65d38)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(memory)** postgres baseline with tenant-scoped schema and RLS stubs [T-004] - ([b373f29](https://github.com/ddsha441981/drusty/commit/b373f2912d15dd66ff744dfd813d88330a674b0a)) - [@ddsha441981](https://github.com/ddsha441981)
 
 
