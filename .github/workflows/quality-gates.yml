@@ -50,6 +50,9 @@ jobs:
       - name: Migrations apply on fresh DB (G4a)
         if: hashFiles('migrations/**') != ''
         run: cargo sqlx migrations run --source migrations 2>/dev/null || sqlx migrate run
+      - name: Schema audit (tenant_id + RLS policy per table)
+        if: hashFiles('migrations/**') != ''
+        run: ./scripts/audit-schema.sh
       - name: sqlx prepare check (G4b)
         if: hashFiles('.sqlx/**') != ''
         run: cargo sqlx prepare --check
