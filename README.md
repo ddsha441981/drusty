@@ -67,7 +67,7 @@ docker compose up -d db      # Postgres 16 on host port 5433
 cp .env.example .env         # fill MASTER_KEY + TWILIO_ACCOUNT_SID/TWILIO_AUTH_TOKEN
 set -a; . ./.env; set +a     # export env vars (gateway reads env, not .env)
 sqlx migrate run             # applies migrations/0001_baseline
-cargo run --bin gateway      # /health + POST /telephony/voice/inbound
+cargo run --bin gateway      # /health + POST /telephony/voice/inbound + WS /gateway/media/{call_sid}
 ```
 
 Commits follow Conventional Commits and reference a ticket ID
