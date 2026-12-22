@@ -137,6 +137,51 @@ pub fn owner_conference(call_sid: &ports::telephony::CallSid) -> TwiML {
     .to_twiml()
 }
 
+/// Failsafe `FallbackUrl` document (T-015, T-052): ring the app VoIP leg,
+/// then capture voicemail — never a PSTN dial of the owner (ADR-003).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failsafe {
+    /// Companion-app client identity to ring first.
+    pub identity: String,
+    /// Seconds `<Dial>` waits before falling through to `<Record>`.
+    pub timeout_secs: u32,
+    /// Action URL posted when the voicemail recording ends.
+    pub voicemail_action: String,
+}
+
+impl Failsafe {
+    /// Renders `<Response><Dial timeout="…"><Client>…</Client></Dial><Record …/></Response>`.
+    pub fn to_twiml(&self) -> TwiML {
+        let mut xml = String::from("<Response><Dial timeout=\"");
+        xml.push_str(&self.timeout_secs.to_string());
+        xml.push_str("\"><Client>");
+        push_escaped(&mut xml, &self.identity);
+        xml.push_str("</Client></Dial><Record transcribe=\"false\" action=\"");
+        push_escaped(&mut xml, &self.voicemail_action);
+        xml.push_str("\"/></Response>");
+        TwiML::new(xml)
+    }
+}
+
+/// Builds the failsafe fallback TwiML for the given app identity.
+pub fn failsafe(
+    identity: &ports::telephony::AppIdentity,
+    timeout_secs: u32,
+    voicemail_action: &str,
+) -> TwiML {
+    Failsafe {
+        identity: identity.as_str().to_owned(),
+        timeout_secs,
+        voicemail_action: voicemail_action.to_owned(),
+    }
+    .to_twiml()
+}
+
+/// Acknowledgement TwiML returned to the `<Record>` action webhook.
+pub fn voicemail_ack() -> TwiML {
+    TwiML::new("<Response><Hangup/></Response>")
+}
+
 fn push_escaped(out: &mut String, raw: &str) {
     for ch in raw.chars() {
         match ch {
@@ -250,6 +295,41 @@ mod tests {
             xml,
             "<Response><Dial><Conference startConferenceOnEnter=\"true\" endConferenceOnExit=\"true\">call-CA123</Conference></Dial></Response>"
         );
+    }
+
+    #[test]
+    fn failsafe_dials_app_then_records_voicemail() {
+        let xml = failsafe(
+            &ports::telephony::AppIdentity::new("owner-app"),
+            20,
+            "/telephony/voicemail",
+        )
+        .into_string();
+        assert_eq!(
+            xml,
+            "<Response><Dial timeout=\"20\"><Client>owner-app</Client></Dial><Record transcribe=\"false\" action=\"/telephony/voicemail\"/></Response>"
+        );
+        assert!(!xml.contains("<Number>"));
+    }
+
+    #[test]
+    fn failsafe_escapes_identity_and_action() {
+        let xml = Failsafe {
+            identity: "a<b>&\"c".to_owned(),
+            timeout_secs: 5,
+            voicemail_action: "/vm?a=1&b=\"2\"".to_owned(),
+        }
+        .to_twiml()
+        .into_string();
+        assert_eq!(
+            xml,
+            "<Response><Dial timeout=\"5\"><Client>a&lt;b&gt;&amp;&quot;c</Client></Dial><Record transcribe=\"false\" action=\"/vm?a=1&amp;b=&quot;2&quot;\"/></Response>"
+        );
+    }
+
+    #[test]
+    fn voicemail_ack_hangs_up() {
+        assert_eq!(voicemail_ack().as_str(), "<Response><Hangup/></Response>");
     }
 
     #[test]

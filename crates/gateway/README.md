@@ -68,3 +68,24 @@ i.e. `<Dial><Client>owner-app</Client></Dial>`, never a stream and never a
 PSTN `<Number>`. The guard logs `event = "loop_guard"` with the `call_sid`
 only — caller numbers are never logged. `OWNER_NUMBER` unset disables the
 guard.
+
+## Failsafe fallback + watchdog stub (T-015)
+
+- `POST /telephony/voice/fallback` — the Twilio `FallbackUrl` answer:
+  `<Response><Dial timeout="20"><Client>owner-app</Client></Dial><Record transcribe="false" action="/telephony/voicemail"/></Response>`.
+  Static, unsigned (no state, no PII) so it answers while the rest of the
+  gateway is failing; rings the app VoIP leg first, then captures voicemail —
+  never a PSTN `<Number>` (ADR-003). Configure `FallbackUrl` in Twilio to
+  `{GATEWAY_PUBLIC_URL}/telephony/voice/fallback`.
+- `POST /telephony/voicemail` — the `<Record action=…>` webhook: signature-
+  verified like the inbound webhook, logs `event = "voicemail_recording"`
+  (`call_sid`, `has_recording` — never the recording URL) and answers
+  `<Response><Hangup/></Response>`.
+- `src/watchdog.rs` — rolling speech→speech p95 (nearest-rank, window
+  `DEFAULT_WINDOW = 100` samples) with `BUDGET_MS = 3000`; `Watchdog::record`
+  returns the p95 and logs `event = "watchdog_p95"` with `metric =
+  "speech_to_speech_p95_ms"`, `p95_ms`, `samples`, `budget_ms`,
+  `over_budget`. Stub only — pass-through degradation lands in T-052.
+- Dev drill: `scripts/drill-t015-fallback.sh` forces an inbound 500
+  (`GATEWAY_PUBLIC_URL=http://…`), checks the fallback TwiML, the signed
+  voicemail action and the log events end to end.
