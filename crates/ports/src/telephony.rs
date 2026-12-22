@@ -158,6 +158,15 @@ pub trait Telephony: Send + Sync {
     /// Dials the owner's companion-app VoIP identity and returns the new leg (ADR-003).
     async fn dial_app_identity(&self, id: &AppIdentity) -> Result<LegId>;
 
+    /// Renders the loop-guard TwiML that routes an inbound call straight to the
+    /// owner's companion-app VoIP leg — no screening, no media stream (ADR-003).
+    ///
+    /// Defaults to [`Error::Unsupported`] so adapters without TwiML live here
+    /// can opt in later.
+    async fn dial_app_twiml(&self, _id: &AppIdentity) -> Result<TwiML> {
+        Err(Error::Unsupported)
+    }
+
     /// Ends an active call.
     async fn hangup(&self, call: &CallSid) -> Result<()>;
 

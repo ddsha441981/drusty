@@ -1,7 +1,8 @@
 //! Adapter client: holds validated configuration and implements the Telephony port (T-009/T-010).
 //!
-//! `inbound_twiml` renders the typed stream-connect TwiML. The remaining
-//! operations land with the takeover and whisper-briefing tickets (T-014/T-050)
+//! `inbound_twiml` renders the typed stream-connect TwiML and `dial_app_twiml`
+//! renders the owner loop-guard `<Dial><Client>` TwiML (T-014). The REST-backed
+//! operations land with the takeover and whisper-briefing tickets (T-048/T-050)
 //! and return [`ports::telephony::Error::Unsupported`] until then.
 
 use async_trait::async_trait;
@@ -38,6 +39,10 @@ impl Telephony for Client {
 
     async fn dial_app_identity(&self, _id: &AppIdentity) -> Result<LegId> {
         Err(Error::Unsupported)
+    }
+
+    async fn dial_app_twiml(&self, id: &AppIdentity) -> Result<TwiML> {
+        Ok(twiml::dial_client(id))
     }
 
     async fn hangup(&self, _call: &CallSid) -> Result<()> {
@@ -93,6 +98,21 @@ mod tests {
                 &result,
                 Some(Ok(doc)) if doc.as_str().contains("wss://gateway.test/gateway/media/CA123")
             ));
+        }
+    }
+
+    #[test]
+    fn dial_app_twiml_renders_client_dial_without_pstn() {
+        if let Some(client) = client() {
+            let result = poll_now(client.dial_app_twiml(&AppIdentity::new("owner-app")));
+            assert!(matches!(
+                &result,
+                Some(Ok(doc)) if doc.as_str()
+                    == "<Response><Dial><Client>owner-app</Client></Dial></Response>"
+            ));
+            if let Some(Ok(doc)) = result {
+                assert!(!doc.as_str().contains("<Number>"));
+            }
         }
     }
 
