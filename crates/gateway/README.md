@@ -56,3 +56,15 @@ Env: `GATEWAY_PUBLIC_URL` must be `https://...` — the T-010 webhook derives
   excluding the deliberate delay); over budget logs `event =
   "latency_budget_exceeded"` at WARN.
 - No business logic — pure loopback plumbing proof (pipeline arrives EPIC-04).
+
+## Inbound webhook + owner loop guard (T-010, T-014)
+
+`POST /telephony/voice/inbound` verifies the Twilio signature, `AccountSid`
+and `CallSid`, then answers with stream TwiML. The T-014 loop guard runs
+first when `OWNER_NUMBER` is set: a `From` matching the owner number (compared
+on digits only, so `+`/spacing don't matter) skips screening entirely — the
+answer is `telephony.dial_app_twiml(OWNER_APP_IDENTITY)` (default `owner-app`),
+i.e. `<Dial><Client>owner-app</Client></Dial>`, never a stream and never a
+PSTN `<Number>`. The guard logs `event = "loop_guard"` with the `call_sid`
+only — caller numbers are never logged. `OWNER_NUMBER` unset disables the
+guard.

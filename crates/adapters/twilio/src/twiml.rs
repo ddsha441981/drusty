@@ -52,6 +52,91 @@ pub fn inbound_connect_stream(params: &InboundParams) -> TwiML {
     .to_twiml()
 }
 
+/// `<Dial><Client>` verb: rings the owner's companion-app VoIP identity over
+/// data — never a PSTN `<Number>` dial (ADR-003 loop guard).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DialClient {
+    /// Companion-app client identity to ring.
+    pub identity: String,
+}
+
+impl DialClient {
+    /// Renders `<Response><Dial><Client>{identity}</Client></Dial></Response>`.
+    pub fn to_twiml(&self) -> TwiML {
+        let mut xml = String::from("<Response><Dial><Client>");
+        push_escaped(&mut xml, &self.identity);
+        xml.push_str("</Client></Dial></Response>");
+        TwiML::new(xml)
+    }
+}
+
+/// Builds the loop-guard TwiML that routes an inbound call straight to the
+/// owner's app leg (no screening, no media stream).
+pub fn dial_client(identity: &ports::telephony::AppIdentity) -> TwiML {
+    DialClient {
+        identity: identity.as_str().to_owned(),
+    }
+    .to_twiml()
+}
+
+/// `<Conference>` verb joining a call leg into a named bridge (takeover, T-048).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Conference {
+    /// Conference room name.
+    pub name: String,
+    /// Whether the conference starts when this leg enters.
+    pub start_on_enter: bool,
+    /// Whether the conference ends when this leg exits.
+    pub end_on_exit: bool,
+}
+
+impl Conference {
+    /// Renders `<Response><Dial><Conference …>{name}</Conference></Dial></Response>`.
+    pub fn to_twiml(&self) -> TwiML {
+        let mut xml = String::from("<Response><Dial><Conference startConferenceOnEnter=\"");
+        xml.push_str(bool_attr(self.start_on_enter));
+        xml.push_str("\" endConferenceOnExit=\"");
+        xml.push_str(bool_attr(self.end_on_exit));
+        xml.push_str("\">");
+        push_escaped(&mut xml, &self.name);
+        xml.push_str("</Conference></Dial></Response>");
+        TwiML::new(xml)
+    }
+}
+
+fn bool_attr(value: bool) -> &'static str {
+    if value {
+        "true"
+    } else {
+        "false"
+    }
+}
+
+/// Conference bridge name for a call's takeover — derived from the call sid.
+pub fn conference_name(call_sid: &ports::telephony::CallSid) -> String {
+    format!("call-{}", call_sid.as_str())
+}
+
+/// TwiML joining the caller leg into the takeover bridge; waits for the owner.
+pub fn caller_conference(call_sid: &ports::telephony::CallSid) -> TwiML {
+    Conference {
+        name: conference_name(call_sid),
+        start_on_enter: false,
+        end_on_exit: true,
+    }
+    .to_twiml()
+}
+
+/// TwiML joining the owner leg into the takeover bridge; starts and ends it.
+pub fn owner_conference(call_sid: &ports::telephony::CallSid) -> TwiML {
+    Conference {
+        name: conference_name(call_sid),
+        start_on_enter: true,
+        end_on_exit: true,
+    }
+    .to_twiml()
+}
+
 fn push_escaped(out: &mut String, raw: &str) {
     for ch in raw.chars() {
         match ch {
@@ -123,6 +208,48 @@ mod tests {
         let xml = doc.to_twiml().into_string();
         assert!(!xml.contains("<Dial>"));
         assert!(xml.contains("&quot;/&gt;&lt;Dial&gt;"));
+    }
+
+    #[test]
+    fn dial_client_renders_client_verb_and_never_pstn_number() {
+        let xml = dial_client(&ports::telephony::AppIdentity::new("owner-app")).into_string();
+        assert_eq!(
+            xml,
+            "<Response><Dial><Client>owner-app</Client></Dial></Response>"
+        );
+        assert!(!xml.contains("<Number>"));
+        assert!(!xml.contains("<Connect>"));
+    }
+
+    #[test]
+    fn dial_client_escapes_identity() {
+        let xml = DialClient {
+            identity: "<Number>+910000</Number>".to_owned(),
+        }
+        .to_twiml()
+        .into_string();
+        assert_eq!(
+            xml,
+            "<Response><Dial><Client>&lt;Number&gt;+910000&lt;/Number&gt;</Client></Dial></Response>"
+        );
+    }
+
+    #[test]
+    fn caller_conference_waits_for_owner_in_named_bridge() {
+        let xml = caller_conference(&CallSid::new("CA123")).into_string();
+        assert_eq!(
+            xml,
+            "<Response><Dial><Conference startConferenceOnEnter=\"false\" endConferenceOnExit=\"true\">call-CA123</Conference></Dial></Response>"
+        );
+    }
+
+    #[test]
+    fn owner_conference_starts_and_ends_bridge() {
+        let xml = owner_conference(&CallSid::new("CA123")).into_string();
+        assert_eq!(
+            xml,
+            "<Response><Dial><Conference startConferenceOnEnter=\"true\" endConferenceOnExit=\"true\">call-CA123</Conference></Dial></Response>"
+        );
     }
 
     #[test]

@@ -1,5 +1,6 @@
-//! Gateway binary (T-006/T-010/T-011/T-012): JSON tracing, `/health`, signed
-//! inbound webhook and Media Streams WebSocket with the echo session app.
+//! Gateway binary (T-006/T-010/T-011/T-012/T-014): JSON tracing, `/health`,
+//! signed inbound webhook with owner loop guard and Media Streams WebSocket
+//! with the echo session app.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -9,7 +10,8 @@ use gateway::echo;
 use gateway::health;
 use gateway::media;
 use gateway::telemetry;
-use gateway::webhook::{self, InboundState};
+use gateway::webhook::{self, InboundState, DEFAULT_OWNER_APP_IDENTITY};
+use ports::telephony::AppIdentity;
 
 #[tokio::main]
 async fn main() {
@@ -24,6 +26,15 @@ async fn main() {
     };
     let public_url =
         std::env::var("GATEWAY_PUBLIC_URL").unwrap_or_else(|_| "https://localhost:8080".to_owned());
+    let owner_number = std::env::var("OWNER_NUMBER")
+        .ok()
+        .map(|raw| raw.trim().to_owned())
+        .filter(|raw| !raw.is_empty());
+    let owner_app_identity = std::env::var("OWNER_APP_IDENTITY")
+        .ok()
+        .map(|raw| raw.trim().to_owned())
+        .filter(|raw| !raw.is_empty())
+        .unwrap_or_else(|| DEFAULT_OWNER_APP_IDENTITY.to_owned());
     let auth_token = twilio_config.auth_token().to_owned();
     let account_sid = twilio_config.account_sid().to_owned();
     let state = InboundState {
@@ -31,7 +42,13 @@ async fn main() {
         auth_token,
         account_sid,
         public_url,
+        owner_number,
+        owner_app_identity: AppIdentity::new(owner_app_identity),
     };
+    tracing::info!(
+        guard = state.owner_number.is_some(),
+        "owner loop guard configured"
+    );
 
     let addr_text = std::env::var("GATEWAY_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".to_owned());
     let addr: SocketAddr = match addr_text.parse() {

@@ -1,9 +1,9 @@
-//! Signed inbound telephony webhook: `POST /telephony/voice/inbound` (T-010).
+//! Signed inbound telephony webhook: `POST /telephony/voice/inbound` (T-010/T-014).
 //!
 //! Order of checks: signature header → form parse → signature verification →
-//! account/tenant resolution → `CallSid` validation → typed TwiML answer.
-//! Rejections emit a structured `security` log event and never log caller
-//! numbers or the auth token.
+//! account/tenant resolution → `CallSid` validation → owner loop guard →
+//! typed TwiML answer. Rejections emit a structured `security` log event and
+//! never log caller numbers or the auth token.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -14,13 +14,16 @@ use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::Router;
-use ports::telephony::{CallSid, InboundParams, Telephony};
+use ports::telephony::{AppIdentity, CallSid, InboundParams, Telephony, TwiML};
 
 /// Maximum accepted webhook body size (provider form posts are a few KB).
 const MAX_BODY_BYTES: usize = 64 * 1024;
 
 /// v1 single seeded tenant (ADR-013); the SaaS flip replaces this with a lookup.
 const DEFAULT_TENANT: &str = "personal";
+
+/// Default companion-app VoIP identity rung by the loop guard (ADR-003).
+pub const DEFAULT_OWNER_APP_IDENTITY: &str = "owner-app";
 
 /// Maximum `CallSid` length accepted from the provider.
 const MAX_CALL_SID_LEN: usize = 64;
@@ -36,6 +39,11 @@ pub struct InboundState {
     pub account_sid: String,
     /// External https base URL of the gateway (signature URL + wss stream URL).
     pub public_url: String,
+    /// Owner's phone number for the loop guard (ADR-003) — never logged.
+    /// `None` disables the guard (every caller is screened).
+    pub owner_number: Option<String>,
+    /// Companion-app VoIP identity rung on the loop-guard path.
+    pub owner_app_identity: AppIdentity,
 }
 
 /// Router exposing the inbound webhook route.
@@ -76,6 +84,30 @@ async fn inbound(
         _ => return reject("invalid_call_sid", StatusCode::BAD_REQUEST),
     };
 
+    // Loop guard (ADR-003): the owner calling their own number skips screening
+    // entirely and is routed straight to the app VoIP leg — never a PSTN dial.
+    if is_owner_caller(
+        params.get("From").map(String::as_str),
+        state.owner_number.as_deref(),
+    ) {
+        tracing::info!(
+            call_sid = %call_sid,
+            event = "loop_guard",
+            "owner caller routed straight to app leg"
+        );
+        return match state
+            .telephony
+            .dial_app_twiml(&state.owner_app_identity)
+            .await
+        {
+            Ok(twiml) => twiml_response(twiml),
+            Err(err) => {
+                tracing::error!(call_sid = %call_sid, error = %err, "loop-guard twiml render failed");
+                reject("telephony_error", StatusCode::INTERNAL_SERVER_ERROR)
+            }
+        };
+    }
+
     let Some(stream_url) = stream_url(&state.public_url, &call_sid) else {
         return reject("invalid_public_url", StatusCode::INTERNAL_SERVER_ERROR);
     };
@@ -89,18 +121,36 @@ async fn inbound(
     match state.telephony.inbound_twiml(&inbound).await {
         Ok(twiml) => {
             tracing::info!(call_sid = %call_sid, "inbound webhook accepted");
-            (
-                StatusCode::OK,
-                [(header::CONTENT_TYPE, "text/xml; charset=utf-8")],
-                twiml.into_string(),
-            )
-                .into_response()
+            twiml_response(twiml)
         }
         Err(err) => {
             tracing::error!(call_sid = %call_sid, error = %err, "inbound twiml render failed");
             reject("telephony_error", StatusCode::INTERNAL_SERVER_ERROR)
         }
     }
+}
+
+fn twiml_response(twiml: TwiML) -> Response {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/xml; charset=utf-8")],
+        twiml.into_string(),
+    )
+        .into_response()
+}
+
+/// Compares the caller's `From` against the configured owner number on digits
+/// only (E.164 `+` and formatting ignored). An unset owner number never matches.
+fn is_owner_caller(from: Option<&str>, owner_number: Option<&str>) -> bool {
+    let (Some(from), Some(owner)) = (from, owner_number) else {
+        return false;
+    };
+    let owner = digits_only(owner);
+    !owner.is_empty() && digits_only(from) == owner
+}
+
+fn digits_only(raw: &str) -> String {
+    raw.chars().filter(char::is_ascii_digit).collect()
 }
 
 fn reject(reason: &'static str, status: StatusCode) -> Response {
@@ -217,12 +267,18 @@ mod tests {
     }
 
     fn state_with(public_url: &str) -> Option<InboundState> {
+        state_with_owner(public_url, None)
+    }
+
+    fn state_with_owner(public_url: &str, owner_number: Option<&str>) -> Option<InboundState> {
         let config = twilio::Config::new(ACCOUNT_SID, TOKEN).ok()?;
         Some(InboundState {
             telephony: Arc::new(twilio::Client::new(config)),
             auth_token: TOKEN.to_owned(),
             account_sid: ACCOUNT_SID.to_owned(),
             public_url: public_url.to_owned(),
+            owner_number: owner_number.map(str::to_owned),
+            owner_app_identity: AppIdentity::new("owner-app"),
         })
     }
 
@@ -241,6 +297,14 @@ mod tests {
         signature: Option<&str>,
     ) -> Result<(StatusCode, HeaderMap, String), String> {
         let state = state_with(PUBLIC_URL).ok_or("state setup failed")?;
+        post_with(state, params, signature).await
+    }
+
+    async fn post_with(
+        state: InboundState,
+        params: &[(&str, &str)],
+        signature: Option<&str>,
+    ) -> Result<(StatusCode, HeaderMap, String), String> {
         let body = form_urlencoded::Serializer::new(String::new())
             .extend_pairs(params)
             .finish();
@@ -393,6 +457,83 @@ mod tests {
             signed_url("https://gateway.test/", &uri),
             "https://gateway.test/telephony/voice/inbound?x=1"
         );
+    }
+
+    async fn post_as_owner(
+        owner: Option<&str>,
+    ) -> Option<Result<(StatusCode, HeaderMap, String), String>> {
+        let state = state_with_owner(PUBLIC_URL, owner)?;
+        Some(post_with(state, &base_params(), Some(VALID_SIG)).await)
+    }
+
+    #[tokio::test]
+    async fn owner_caller_skips_screening_and_dials_app_identity() {
+        capture_logs();
+        let result = post_as_owner(Some("+919876543210")).await;
+        assert!(matches!(result, Some(Ok((StatusCode::OK, _, _)))));
+        if let Some(Ok((_, headers, body))) = result {
+            assert_eq!(
+                headers
+                    .get(header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok()),
+                Some("text/xml; charset=utf-8")
+            );
+            assert_eq!(
+                body,
+                "<Response><Dial><Client>owner-app</Client></Dial></Response>"
+            );
+            assert!(!body.contains("<Stream"));
+            assert!(!body.contains("<Number>"));
+            // No session/stream parameter is created on the guard path.
+            assert!(!body.contains("session"));
+        }
+        let logs = captured_text();
+        assert!(logs.contains("\"event\":\"loop_guard\""), "logs: {logs}");
+        assert!(!logs.contains("+919876543210"), "raw number leaked: {logs}");
+    }
+
+    #[tokio::test]
+    async fn owner_match_ignores_number_formatting() {
+        let result = post_as_owner(Some("91 98765 43210")).await;
+        assert!(matches!(
+            &result,
+            Some(Ok((StatusCode::OK, _, body))) if body.contains("<Client>owner-app</Client>")
+        ));
+    }
+
+    #[tokio::test]
+    async fn non_owner_caller_is_screened_through_stream() {
+        let result = post_as_owner(Some("+910000000001")).await;
+        assert!(matches!(
+            &result,
+            Some(Ok((StatusCode::OK, _, body))) if body.contains("<Connect><Stream")
+        ));
+    }
+
+    #[tokio::test]
+    async fn unset_owner_number_never_triggers_guard() {
+        let result = post_as_owner(None).await;
+        assert!(matches!(
+            &result,
+            Some(Ok((StatusCode::OK, _, body))) if body.contains("<Connect><Stream")
+        ));
+    }
+
+    #[test]
+    fn owner_caller_comparison_handles_unset_and_empty_values() {
+        assert!(is_owner_caller(
+            Some("+919876543210"),
+            Some("+919876543210")
+        ));
+        assert!(is_owner_caller(Some("+919876543210"), Some("919876543210")));
+        assert!(!is_owner_caller(
+            Some("+919876543210"),
+            Some("+910000000000")
+        ));
+        assert!(!is_owner_caller(Some("+919876543210"), None));
+        assert!(!is_owner_caller(None, Some("+919876543210")));
+        assert!(!is_owner_caller(Some("+919876543210"), Some("")));
+        assert!(!is_owner_caller(Some("+919876543210"), Some(" + ")));
     }
 
     #[test]
