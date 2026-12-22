@@ -9,6 +9,10 @@ on:
   schedule:
     - cron: "0 2 * * *"
 
+permissions:
+  contents: read
+  pull-requests: read
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-D warnings"
