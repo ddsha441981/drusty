@@ -1,0 +1,10 @@
+[package]
+name = "gateway"
+description = "axum gateway: TwiML webhook, Media Streams WS, session orchestration"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

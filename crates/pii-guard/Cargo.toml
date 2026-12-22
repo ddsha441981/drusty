@@ -1,0 +1,10 @@
+[package]
+name = "pii-guard"
+description = "PII vault (AES-GCM), CallerAlias tokens, inbound tokenization and outbound scrubber"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/domain-core",
+    "crates/ports",
+    "crates/router",
+    "crates/pii-guard",
+    "crates/policy",
+    "crates/memory",
+    "crates/gateway",
+    "crates/admin-api",
+    "crates/tenant",
+    "crates/adapters/twilio",
+    "crates/adapters/deepgram",
+    "crates/adapters/sarvam",
+    "crates/adapters/ollama",
+    "crates/adapters/pg",
+    "crates/adapters/fcm",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+as_conversions = "deny"
+float_cmp = "deny"
+diverging_sub_expression = "deny"
+module_name_repetitions = "deny"

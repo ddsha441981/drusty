@@ -1,0 +1,10 @@
+[package]
+name = "admin-api"
+description = "REST + WS API for the admin panel; auth; serves the static panel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

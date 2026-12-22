@@ -1,0 +1,10 @@
+[package]
+name = "router"
+description = "Provider pool, fallback strategies, circuit breaker, key vault and metering"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
