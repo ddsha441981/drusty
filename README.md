@@ -15,7 +15,8 @@ briefing before the call bridges). The architecture is hexagonal
 
 Early development. Code lands ticket by ticket — the Cargo workspace, gate
 configs, CI, Postgres baseline schema, gateway config and observability
-baseline are in. See [CHANGELOG.md](CHANGELOG.md) for history.
+baseline, and the Telephony port + Twilio adapter skeleton are in. See
+[CHANGELOG.md](CHANGELOG.md) for history.
 
 ## Stack
 
