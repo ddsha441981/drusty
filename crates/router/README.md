@@ -24,3 +24,29 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
 - DB integration test `tests/vault_db.rs` runs when `DATABASE_URL` is set:
   round-trip, raw `key_enc` bytes contain no plaintext, masked JSON contract,
   wrong master key, tenant scoping, update/delete.
+
+## Brain port + OpenAI-compatible adapter (T-017)
+
+Port: `ports::brain` (re-exported at crate root as `ports::Brain`,
+`BrainRequest`, `BrainError`, `TokenStream`, `Task`, `Role`, `ChatMessage`,
+`TokenChunk`). `Brain::stream(&Request) -> Result<TokenStream>` yields
+`TokenChunk` deltas; `Error` taxonomy: `RateLimited`, `AuthFailed`,
+`ServerError`, `Timeout`, `StreamDropped`, `BudgetExceeded`.
+
+Adapter `router::openai::Client` (F-13, `references/verified-facts.md`):
+
+- `POST {base_url}/chat/completions`, `Authorization: Bearer <vault key>`,
+  body `{model, stream: true, messages:[{role,content}], temperature?}` —
+  model/temperature come from the route entry (`BrainRequest`).
+- Response SSE is decoded incrementally (`router::sse::Decoder`):
+  `choices[0].delta.content` deltas until `data: [DONE]`; role-only/empty
+  chunks skipped; malformed payload → `StreamDropped`.
+- Error map: 401/403 → `AuthFailed`, 402 → `BudgetExceeded`, 429 →
+  `RateLimited`, other non-2xx → `ServerError`, connect/header timeout →
+  `Timeout`, body drop/corrupt mid-stream → `StreamDropped`.
+- `Client::new(base_url, SecretKey, timeout)` — `timeout` bounds connect +
+  header wait (first-token) and inter-chunk reads (`read_timeout`).
+- `tests/brain_mock.rs`: raw-TCP mock provider suite covering the happy SSE
+  path (request shape, token order, `[DONE]` stop, first token < 500 ms), the
+  full error matrix, slow-header timeout, truncated-stream drop, malformed
+  SSE, and clean `[DONE]` end.
