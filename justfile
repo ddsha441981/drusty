@@ -24,6 +24,18 @@ lint:
 test:
     cargo test --workspace
 
+# Core purity grep gate (T-001; AGENTS.md §2.1)
+purity:
+    ./scripts/check-purity.sh
+
+# Dependency advisories, bans and licenses (CI gate G5)
+deny:
+    cargo deny check advisories bans licenses
+
+# Secret scan over git history (CI gate G6)
+secrets:
+    gitleaks detect --source . --no-banner --redact
+
 # Verify commit messages follow Conventional Commits
 commit-lint:
     cog check
@@ -37,4 +49,4 @@ changelog-preview:
     cog changelog
 
 # All local gates before pushing
-check: fmt-check lint test commit-lint
+check: fmt-check lint test purity deny secrets commit-lint
