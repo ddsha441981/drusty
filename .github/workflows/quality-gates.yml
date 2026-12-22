@@ -93,15 +93,17 @@ jobs:
   panel:
     name: G-panel typecheck/lint/test/build
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('panel/**') != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
+        if: hashFiles('panel/**') != ''
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: panel/package-lock.json
-      - working-directory: panel
+      - name: Typecheck, lint, test, build (skipped until panel exists)
+        if: hashFiles('panel/**') != ''
+        working-directory: panel
         run: |
           npm ci --ignore-scripts
           npm run check   # tsc strict + eslint + prettier + vitest (script wired in T-060)
@@ -110,15 +112,18 @@ jobs:
   app:
     name: G-app ktlint/detekt/lint/test
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('app/**') != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
+        if: hashFiles('app/**') != ''
         with:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - working-directory: app
+        if: hashFiles('app/**') != ''
+      - name: ktlint, detekt, lint, test (skipped until app exists)
+        if: hashFiles('app/**') != ''
+        working-directory: app
         run: ./gradlew ktlint detekt lint test
 
   nightly:
