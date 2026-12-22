@@ -1,1 +1,4 @@
-//! Task-based model router: provider pool, fallback chains, circuit breaker, key vault, metering.
+//! Model router: provider pool, fallback strategies, circuit breaker,
+//! encrypted key vault and usage metering.
+
+pub mod vault;
