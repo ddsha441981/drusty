@@ -12,4 +12,5 @@ workspace = true
 
 [dependencies]
 async-trait = "0.1"
+futures-core = "0.3"
 thiserror = "2"
