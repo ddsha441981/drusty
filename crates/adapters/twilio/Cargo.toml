@@ -13,8 +13,20 @@ workspace = true
 [features]
 # Provider implementation + dependencies land behind opt-in features (default-off).
 default = []
-# Environment-backed config + client skeleton (T-009); operations land T-010/T-014.
-client = ["dep:thiserror"]
+# Environment-backed config, signature validation, TwiML builder and Telephony impl.
+client = [
+    "dep:async-trait",
+    "dep:base64",
+    "dep:hmac",
+    "dep:ports",
+    "dep:sha1",
+    "dep:thiserror",
+]
 
 [dependencies]
+async-trait = { version = "0.1", optional = true }
+base64 = { version = "0.22", optional = true }
+hmac = { version = "0.12", optional = true }
+ports = { version = "0.1", path = "../../ports", optional = true }
+sha1 = { version = "0.10", optional = true }
 thiserror = { version = "2", optional = true }

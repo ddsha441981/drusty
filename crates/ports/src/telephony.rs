@@ -138,6 +138,9 @@ pub enum Error {
     /// An in-progress call leg or media stream dropped unexpectedly.
     #[error("telephony stream dropped")]
     StreamDropped,
+    /// The adapter does not support this operation yet.
+    #[error("telephony operation not supported")]
+    Unsupported,
 }
 
 /// Result alias for telephony operations.
@@ -257,6 +260,10 @@ mod tests {
             "telephony request invalid"
         );
         assert_eq!(Error::StreamDropped.to_string(), "telephony stream dropped");
+        assert_eq!(
+            Error::Unsupported.to_string(),
+            "telephony operation not supported"
+        );
     }
 
     #[test]

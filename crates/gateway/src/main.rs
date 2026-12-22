@@ -1,20 +1,33 @@
-//! Gateway binary stub (T-006): JSON tracing + `/health` endpoint.
+//! Gateway binary (T-006/T-010): JSON tracing, `/health`, signed inbound webhook.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use gateway::health;
 use gateway::telemetry;
+use gateway::webhook::{self, InboundState};
 
 #[tokio::main]
 async fn main() {
     telemetry::init_json();
 
-    // Sample span tree: call → stage(vad) — shows the per-call span shape in JSON logs.
-    let call = telemetry::call_span("CA0000000000000000");
-    let _enter_call = call.enter();
-    let vad = telemetry::child_span("vad");
-    let _enter_vad = vad.enter();
-    tracing::info!(caller = "9876543210", "gateway stub started");
+    let twilio_config = match twilio::Config::from_env() {
+        Ok(config) => config,
+        Err(err) => {
+            tracing::error!(%err, "twilio config invalid; set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN");
+            std::process::exit(1);
+        }
+    };
+    let public_url =
+        std::env::var("GATEWAY_PUBLIC_URL").unwrap_or_else(|_| "https://localhost:8080".to_owned());
+    let auth_token = twilio_config.auth_token().to_owned();
+    let account_sid = twilio_config.account_sid().to_owned();
+    let state = InboundState {
+        telephony: Arc::new(twilio::Client::new(twilio_config)),
+        auth_token,
+        account_sid,
+        public_url,
+    };
 
     let addr_text = std::env::var("GATEWAY_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".to_owned());
     let addr: SocketAddr = match addr_text.parse() {
@@ -32,7 +45,8 @@ async fn main() {
         }
     };
     tracing::info!(%addr, "listening");
-    if let Err(err) = axum::serve(listener, health::router()).await {
+    let app = health::router().merge(webhook::router(state));
+    if let Err(err) = axum::serve(listener, app).await {
         tracing::error!(%err, "server error");
         std::process::exit(1);
     }

@@ -1,0 +1,406 @@
+//! Signed inbound telephony webhook: `POST /telephony/voice/inbound` (T-010).
+//!
+//! Order of checks: signature header → form parse → signature verification →
+//! account/tenant resolution → `CallSid` validation → typed TwiML answer.
+//! Rejections emit a structured `security` log event and never log caller
+//! numbers or the auth token.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{header, HeaderMap, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use axum::Router;
+use ports::telephony::{CallSid, InboundParams, Telephony};
+
+/// Maximum accepted webhook body size (provider form posts are a few KB).
+const MAX_BODY_BYTES: usize = 64 * 1024;
+
+/// v1 single seeded tenant (ADR-013); the SaaS flip replaces this with a lookup.
+const DEFAULT_TENANT: &str = "personal";
+
+/// Maximum `CallSid` length accepted from the provider.
+const MAX_CALL_SID_LEN: usize = 64;
+
+/// Shared state for the inbound webhook route.
+#[derive(Clone)]
+pub struct InboundState {
+    /// Telephony adapter that renders the answer TwiML.
+    pub telephony: Arc<dyn Telephony>,
+    /// Provider auth token for signature validation — never logged.
+    pub auth_token: String,
+    /// Provider account identifier expected in `AccountSid`.
+    pub account_sid: String,
+    /// External https base URL of the gateway (signature URL + wss stream URL).
+    pub public_url: String,
+}
+
+/// Router exposing the inbound webhook route.
+pub fn router(state: InboundState) -> Router {
+    Router::new()
+        .route("/telephony/voice/inbound", post(inbound))
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .with_state(state)
+}
+
+async fn inbound(
+    State(state): State<InboundState>,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(signature) = headers
+        .get(twilio::signature::SIGNATURE_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+    else {
+        return reject("missing_signature", StatusCode::FORBIDDEN);
+    };
+
+    let params = parse_form(&body);
+    let url = signed_url(&state.public_url, &uri);
+    if !twilio::signature::verify(&state.auth_token, &url, &params, &signature) {
+        return reject("invalid_signature", StatusCode::FORBIDDEN);
+    }
+
+    if params.get("AccountSid").map(String::as_str) != Some(state.account_sid.as_str()) {
+        return reject("unknown_account", StatusCode::FORBIDDEN);
+    }
+
+    let call_sid = match params.get("CallSid").map(String::as_str) {
+        Some(raw) if is_valid_call_sid(raw) => CallSid::new(raw),
+        _ => return reject("invalid_call_sid", StatusCode::BAD_REQUEST),
+    };
+
+    let Some(stream_url) = stream_url(&state.public_url, &call_sid) else {
+        return reject("invalid_public_url", StatusCode::INTERNAL_SERVER_ERROR);
+    };
+
+    let inbound = InboundParams {
+        call_sid: call_sid.clone(),
+        stream_url,
+        stream_params: stream_params(),
+    };
+
+    match state.telephony.inbound_twiml(&inbound).await {
+        Ok(twiml) => {
+            tracing::info!(call_sid = %call_sid, "inbound webhook accepted");
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "text/xml; charset=utf-8")],
+                twiml.into_string(),
+            )
+                .into_response()
+        }
+        Err(err) => {
+            tracing::error!(call_sid = %call_sid, error = %err, "inbound twiml render failed");
+            reject("telephony_error", StatusCode::INTERNAL_SERVER_ERROR)
+        }
+    }
+}
+
+fn reject(reason: &'static str, status: StatusCode) -> Response {
+    tracing::warn!(
+        event = "security",
+        kind = "inbound_webhook_rejected",
+        reason,
+        status = status.as_u16(),
+        "inbound webhook rejected"
+    );
+    (status, "rejected").into_response()
+}
+
+fn parse_form(body: &[u8]) -> BTreeMap<String, String> {
+    form_urlencoded::parse(body)
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect()
+}
+
+fn signed_url(public_url: &str, uri: &Uri) -> String {
+    let base = public_url.trim_end_matches('/');
+    match uri.query() {
+        Some(query) => format!("{base}{}?{query}", uri.path()),
+        None => format!("{base}{}", uri.path()),
+    }
+}
+
+fn stream_url(public_url: &str, call_sid: &CallSid) -> Option<String> {
+    let host = public_url.trim_end_matches('/').strip_prefix("https://")?;
+    if host.is_empty() || host.contains('/') {
+        return None;
+    }
+    Some(format!("wss://{host}/gateway/media/{call_sid}"))
+}
+
+fn is_valid_call_sid(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= MAX_CALL_SID_LEN
+        && raw.chars().all(|ch| ch.is_ascii_alphanumeric())
+}
+
+fn stream_params() -> BTreeMap<String, String> {
+    BTreeMap::from([
+        (
+            "session".to_owned(),
+            uuid::Uuid::new_v4().simple().to_string(),
+        ),
+        ("tenant".to_owned(), DEFAULT_TENANT.to_owned()),
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::sync::{Mutex, OnceLock};
+
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    const TOKEN: &str = "test-auth-token-0123456789";
+    const ACCOUNT_SID: &str = "AC00000000000000000000000000000001";
+    const CALL_SID: &str = "CA1234567890abcdef1234567890abcdef";
+    const PUBLIC_URL: &str = "https://gateway.test";
+    const VALID_SIG: &str = "P9FaGMtn/CjXcH+isXacTTZRhQ8=";
+    const UNKNOWN_ACCOUNT_SIG: &str = "U2P3dM+hrHI6+k0lMuMGyaG6sCc=";
+    const MISSING_CALL_SID_SIG: &str = "mtBiaucowJXlgg0axhysPScSCpE=";
+    const BAD_CALL_SID_SIG: &str = "7OE64TbT5HIU/kQEVswngwb5/AY=";
+    const EMPTY_CALL_SID_SIG: &str = "9zeEjCr083yvQRmAVdXPD7HaY24=";
+
+    static LOGS: OnceLock<Arc<Mutex<Vec<u8>>>> = OnceLock::new();
+
+    #[derive(Clone, Default)]
+    struct Capture(Arc<Mutex<Vec<u8>>>);
+
+    /// Installs one global JSON subscriber for the test binary and returns the
+    /// shared log buffer (avoids per-thread subscriber races).
+    fn capture_logs() -> &'static Arc<Mutex<Vec<u8>>> {
+        LOGS.get_or_init(|| {
+            let buf = Arc::new(Mutex::new(Vec::new()));
+            let writer = Capture(buf.clone());
+            let subscriber = tracing_subscriber::fmt()
+                .json()
+                .with_writer(move || writer.clone())
+                .finish();
+            let _ = tracing::subscriber::set_global_default(subscriber);
+            buf
+        })
+    }
+
+    fn captured_text() -> String {
+        let Some(buf) = LOGS.get() else {
+            return String::new();
+        };
+        match buf.lock() {
+            Ok(inner) => String::from_utf8_lossy(&inner).into_owned(),
+            Err(_) => String::new(),
+        }
+    }
+
+    impl Write for Capture {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if let Ok(mut inner) = self.0.lock() {
+                inner.extend_from_slice(buf);
+            }
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn state_with(public_url: &str) -> Option<InboundState> {
+        let config = twilio::Config::new(ACCOUNT_SID, TOKEN).ok()?;
+        Some(InboundState {
+            telephony: Arc::new(twilio::Client::new(config)),
+            auth_token: TOKEN.to_owned(),
+            account_sid: ACCOUNT_SID.to_owned(),
+            public_url: public_url.to_owned(),
+        })
+    }
+
+    fn base_params() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("AccountSid", ACCOUNT_SID),
+            ("CallSid", CALL_SID),
+            ("CallStatus", "ringing"),
+            ("From", "+919876543210"),
+            ("To", "+911234567890"),
+        ]
+    }
+
+    async fn post(
+        params: &[(&str, &str)],
+        signature: Option<&str>,
+    ) -> Result<(StatusCode, HeaderMap, String), String> {
+        let state = state_with(PUBLIC_URL).ok_or("state setup failed")?;
+        let body = form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(params)
+            .finish();
+        let mut builder = Request::builder()
+            .method("POST")
+            .uri("/telephony/voice/inbound")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+        if let Some(sig) = signature {
+            builder = builder.header(twilio::signature::SIGNATURE_HEADER, sig);
+        }
+        let request = builder.body(Body::from(body)).map_err(|e| e.to_string())?;
+        let response = router(state)
+            .oneshot(request)
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = axum::body::to_bytes(response.into_body(), 256 * 1024)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok((
+            status,
+            headers,
+            String::from_utf8_lossy(&bytes).into_owned(),
+        ))
+    }
+
+    #[tokio::test]
+    async fn valid_signed_request_returns_stream_twiml() {
+        let result = post(&base_params(), Some(VALID_SIG)).await;
+        assert!(result.is_ok());
+        if let Ok((status, headers, body)) = result {
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(
+                headers
+                    .get(header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok()),
+                Some("text/xml; charset=utf-8")
+            );
+            let prefix = format!(
+                "<Response><Connect><Stream url=\"wss://gateway.test/gateway/media/{CALL_SID}\">\
+                 <Parameter name=\"session\" value=\""
+            );
+            let suffix =
+                "\"/><Parameter name=\"tenant\" value=\"personal\"/></Stream></Connect></Response>";
+            assert!(body.starts_with(&prefix), "unexpected prefix: {body}");
+            assert!(body.ends_with(suffix), "unexpected suffix: {body}");
+            let session = &body[prefix.len()..body.len() - suffix.len()];
+            assert_eq!(session.len(), 32);
+            assert!(session.chars().all(|ch| ch.is_ascii_hexdigit()));
+        }
+    }
+
+    #[tokio::test]
+    async fn tampered_param_returns_403_and_logs_security_event() {
+        capture_logs();
+        let mut params = base_params();
+        params[3].1 = "+910000000000";
+        let result = post(&params, Some(VALID_SIG)).await;
+
+        assert!(matches!(result, Ok((StatusCode::FORBIDDEN, _, _))));
+        let logs = captured_text();
+        assert!(logs.contains("\"event\":\"security\""), "logs: {logs}");
+        assert!(
+            logs.contains("\"kind\":\"inbound_webhook_rejected\""),
+            "logs: {logs}"
+        );
+        assert!(
+            logs.contains("\"reason\":\"invalid_signature\""),
+            "logs: {logs}"
+        );
+    }
+
+    #[tokio::test]
+    async fn missing_signature_returns_403_and_logs_security_event() {
+        capture_logs();
+        let result = post(&base_params(), None).await;
+
+        assert!(matches!(result, Ok((StatusCode::FORBIDDEN, _, _))));
+        let logs = captured_text();
+        assert!(
+            logs.contains("\"reason\":\"missing_signature\""),
+            "logs: {logs}"
+        );
+    }
+
+    #[tokio::test]
+    async fn unknown_account_returns_403() {
+        let mut params = base_params();
+        params[0].1 = "AC00000000000000000000000000000002";
+        let result = post(&params, Some(UNKNOWN_ACCOUNT_SIG)).await;
+        assert!(matches!(result, Ok((StatusCode::FORBIDDEN, _, _))));
+    }
+
+    #[tokio::test]
+    async fn missing_call_sid_returns_400() {
+        let params: Vec<_> = base_params()
+            .into_iter()
+            .filter(|(k, _)| *k != "CallSid")
+            .collect();
+        let result = post(&params, Some(MISSING_CALL_SID_SIG)).await;
+        assert!(matches!(result, Ok((StatusCode::BAD_REQUEST, _, _))));
+    }
+
+    #[tokio::test]
+    async fn bad_call_sid_returns_400() {
+        let mut params = base_params();
+        params[1].1 = "CA/../../evil";
+        let result = post(&params, Some(BAD_CALL_SID_SIG)).await;
+        assert!(matches!(result, Ok((StatusCode::BAD_REQUEST, _, _))));
+    }
+
+    #[tokio::test]
+    async fn empty_call_sid_returns_400() {
+        let mut params = base_params();
+        params[1].1 = "";
+        let result = post(&params, Some(EMPTY_CALL_SID_SIG)).await;
+        assert!(matches!(result, Ok((StatusCode::BAD_REQUEST, _, _))));
+    }
+
+    #[tokio::test]
+    async fn oversized_body_is_rejected() {
+        let padding = "a".repeat(70_000);
+        let params = [("AccountSid", ACCOUNT_SID), ("pad", padding.as_str())];
+        let result = post(&params, Some(VALID_SIG)).await;
+        assert!(matches!(result, Ok((StatusCode::PAYLOAD_TOO_LARGE, _, _))));
+    }
+
+    #[test]
+    fn stream_url_requires_https_and_derives_wss() {
+        let call_sid = CallSid::new("CA123");
+        assert_eq!(
+            stream_url("https://gateway.test", &call_sid).as_deref(),
+            Some("wss://gateway.test/gateway/media/CA123")
+        );
+        assert_eq!(
+            stream_url("https://gateway.test/", &call_sid).as_deref(),
+            Some("wss://gateway.test/gateway/media/CA123")
+        );
+        assert!(stream_url("http://gateway.test", &call_sid).is_none());
+        assert!(stream_url("https://", &call_sid).is_none());
+    }
+
+    #[test]
+    fn signed_url_appends_path_and_query() {
+        let uri: Uri = "/telephony/voice/inbound?x=1"
+            .parse()
+            .unwrap_or_else(|_| Uri::default());
+        assert_eq!(
+            signed_url("https://gateway.test/", &uri),
+            "https://gateway.test/telephony/voice/inbound?x=1"
+        );
+    }
+
+    #[test]
+    fn call_sid_validation_rejects_paths_and_long_values() {
+        assert!(is_valid_call_sid("CA1234567890abcdef1234567890abcdef"));
+        assert!(!is_valid_call_sid(""));
+        assert!(!is_valid_call_sid("CA/../../evil"));
+        assert!(!is_valid_call_sid("CA 123"));
+        assert!(!is_valid_call_sid(&"A".repeat(65)));
+    }
+}
