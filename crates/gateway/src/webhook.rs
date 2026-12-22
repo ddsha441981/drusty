@@ -136,7 +136,7 @@ fn stream_url(public_url: &str, call_sid: &CallSid) -> Option<String> {
     Some(format!("wss://{host}/gateway/media/{call_sid}"))
 }
 
-fn is_valid_call_sid(raw: &str) -> bool {
+pub(crate) fn is_valid_call_sid(raw: &str) -> bool {
     !raw.is_empty()
         && raw.len() <= MAX_CALL_SID_LEN
         && raw.chars().all(|ch| ch.is_ascii_alphanumeric())

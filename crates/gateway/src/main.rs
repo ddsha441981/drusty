@@ -1,9 +1,11 @@
-//! Gateway binary (T-006/T-010): JSON tracing, `/health`, signed inbound webhook.
+//! Gateway binary (T-006/T-010/T-011): JSON tracing, `/health`, signed inbound
+//! webhook and Media Streams WebSocket.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 
 use gateway::health;
+use gateway::media;
 use gateway::telemetry;
 use gateway::webhook::{self, InboundState};
 
@@ -45,7 +47,9 @@ async fn main() {
         }
     };
     tracing::info!(%addr, "listening");
-    let app = health::router().merge(webhook::router(state));
+    let app = health::router()
+        .merge(webhook::router(state))
+        .merge(media::router(media::noop_factory()));
     if let Err(err) = axum::serve(listener, app).await {
         tracing::error!(%err, "server error");
         std::process::exit(1);
