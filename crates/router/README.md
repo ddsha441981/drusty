@@ -120,3 +120,26 @@ Adapter `router::openai::Client` (F-13, `references/verified-facts.md`):
   per-task config); `tests/ladder_db.rs` (gated on `DATABASE_URL`): seed
   coverage for all four tasks + default ladder picks the expected models, and
   route edit → `reload()` → watch notification → next selection changed.
+
+## Usage metering + CLI report (T-021)
+
+- `router::metering::Meter` — metering hook over `usage_log`: `record(&Completion)`
+  inserts one row (tenant, call/provider/key ids when known, task, model,
+  in_tok, out_tok, latency_ms, `cost_est numeric(12,6)`) returning `Recorded
+  { id, cost_est }`.
+- `PriceConfig` — per-model USD per-million-token prices (`set`, `price_for`,
+  `cost`); `Default` seeds the F-15 verified rates: `google/gemini-4-neon`
+  $3/$15, `qwen/qwen3.7-flash` $0.03/$0.13; local/unknown models cost 0.
+  Cost = `in * in_rate / 1e6 + out * out_rate / 1e6`.
+- `drain_stream(TokenStream)` returns the concatenated text and chunk count
+  (output token count) for metering a router stream.
+- `report(pool, tenant_id)` aggregates `usage_log` into `ReportRow`s by UTC
+  day / task / provider name (`-` when unattributed), newest day first;
+  `format_report` renders the plain-text table (`DAY TASK PROVIDER CALLS
+  IN_TOK OUT_TOK COST_USD`, or `(no usage)`).
+- CLI: `DATABASE_URL=... cargo run -p router --bin usage-report -- [--tenant <uuid>]`
+  (defaults to the personal tenant); prints the daily table to stdout.
+- Tests: unit tests for cost math, stream draining, and table formatting;
+  `tests/metering_db.rs` (gated on `DATABASE_URL`) runs a mock completion
+  through `FallbackChain`, meters it, checks the `usage_log` row, the report
+  aggregate, and the CLI output end to end.

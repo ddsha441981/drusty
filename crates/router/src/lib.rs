@@ -3,6 +3,7 @@
 
 pub mod breaker;
 pub mod degrade;
+pub mod metering;
 pub mod openai;
 pub mod pool;
 pub mod sse;
