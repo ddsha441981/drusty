@@ -7,7 +7,7 @@ is recorded in ADR-021.
 
 ```bash
 npm ci --ignore-scripts   # install exactly from package-lock.json
-npm run dev               # Vite dev server; proxies /auth, /providers, /keys, /routes, /modes, /feedback, /calls, /live (non-HTML) to 127.0.0.1:8081
+npm run dev               # Vite dev server; proxies /auth, /providers, /keys, /routes, /modes, /feedback, /calls, /budgets, /live (non-HTML) to 127.0.0.1:8081
 npm run check             # prettier --check + eslint + tsc --noEmit + vitest
 npm run build             # tsc --noEmit + vite build → dist/
 ```
@@ -91,6 +91,23 @@ server's raw-number rejection surface as explicit messages. Tests
 strings + reset, pagination bounds, search hit/open/empty/error, empty list
 and empty detail sections; the Calls page is in the axe baseline.
 
+## Budgets page (`/budgets`, T-065)
+
+Loads `GET /budgets` (config + current spend) and `PUT /budgets` (full
+config replace). The "Current spend vs caps" card shows, per scope
+(tenant-wide + the four metered tasks), daily/monthly spend against the cap
+as native `<progress>` bars with text labels (percent, spent, cap) and a
+**Table** toggle that swaps the bars for a semantic table (the accessible
+alternative). The "Caps and rules" form edits tenant and per-task daily/monthly
+USD caps (blank = uncapped), the alert threshold percentage (stored as a
+0–1 fraction) and the auto-degrade rule (`degrade_ladder` / `message_only` /
+`alert_only`). Client validation rejects zero/negative caps and out-of-range
+thresholds with `aria-invalid`/`aria-describedby` errors and a `role="alert"`
+summary; saves announce a `role="status"` notice and re-render with the
+server response. Tests (`src/test/BudgetsPage.test.tsx`) cover bars + table
+toggle, save payload, clearing caps, validation, server error and load
+failure; the Budgets page is in the axe baseline.
+
 ## Accessibility
 
 - Semantic landmarks (`header`, `nav[aria-label]`, `main`), skip link, ordered
@@ -102,6 +119,9 @@ and empty detail sections; the Calls page is in the axe baseline.
 - Live page landmarks/headings, labelled transcript region, 48 px action
   targets, status/alert feedback regions, keyboard-reachable call picker and
   actions, live status contrast (`#065f46` on `#ecfdf5` ≈ 8.0:1).
+- Budgets page: fieldsets with legends, labelled cap inputs per scope,
+  native progress elements with scope-specific aria-labels, a semantic table
+  alternative toggle, `role="alert"`/`role="status"` messages.
 - Calls page: labelled filter/search forms, `role="search"` region,
   table with `aria-label`, text (not color-only) feedback chips, `role=status`
   pager summary, `role="alert"` errors, masked-only transcript text.

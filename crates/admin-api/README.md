@@ -117,6 +117,39 @@ All behind the same auth middleware; rows are tenant-scoped:
   fields + masked transcript + empty transcript, 404 unknown call, search hit
   /miss/empty/raw-number rejection).
 
+## Budgets backend (T-065)
+
+Both behind the same auth middleware; tenant-scoped:
+
+| Method | Path | Body / Query | Result |
+|---|---|---|---|
+| GET | `/budgets` | — | `{ config, spend, tasks }` — hot-reloaded config snapshot + current UTC day/month spend |
+| PUT | `/budgets` | `{ alert_threshold, breach_action, tenant_caps, task_caps? }` | 200 updated view; 400 validation / bad body |
+
+- Config shape: `alert_threshold` fraction `0 < t < 1` (default `0.8`),
+  `breach_action` one of `degrade_ladder` (default) / `message_only` /
+  `alert_only`, `tenant_caps` + `task_caps` maps of
+  `{ daily_usd?, monthly_usd? }` (each `null`/absent = uncapped, otherwise a
+  finite amount `> 0`; task keys must be one of `brain`, `classify`,
+  `summary`, `embed`). Invalid values → 400 with the typed message ("cap for
+  brain must be a positive amount", "unknown cap task: voice", …).
+- Storage: migration `0011_budget_config` adds `budget_config` (one row per
+  tenant: `alert_threshold`, `breach_action`, `caps jsonb`, `updated_at`;
+  RLS policy; schema audit expected list updated, 15 tables). `PUT` upserts
+  the row, then `AppState::budget_store().reload(config)` broadcasts a new
+  snapshot over the watch channel — `current_budget()` / `subscribe_budget()`
+  expose it so the T-077 enforcement engine reacts without a restart.
+- Spend: `spend` is computed from `usage_log` for the current UTC day
+  (`ts >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`) and
+  month, per task + totals (`daily_spent_usd`, `monthly_spent_usd`, `day`,
+  `month`).
+- Types + store live in `router::budget` (`BudgetConfig`, `Caps`,
+  `BreachAction`, `load`, `save`, `BudgetStore`); unit tests cover threshold
+  and cap validation + JSON round trip. Integration test
+  `tests/budgets_db.rs` covers auth 401s, defaults + spend aggregation,
+  validation matrix with no reload/persist, valid PUT hot-reloading the store,
+  persistence verified by a fresh `AppState`, and clearing caps with nulls.
+
 ## Owner export (T-037)
 
 `GET /calls/{call_id}/export` is outside the global auth middleware so an

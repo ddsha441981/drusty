@@ -3,11 +3,13 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { BudgetsPage } from '../pages/BudgetsPage';
 import { CallsPage } from '../pages/CallsPage';
 import { ModesPage } from '../pages/ModesPage';
 import { ProvidersPage } from '../pages/ProvidersPage';
 import { AuthProvider } from '../auth';
 import { installFetch, installWebSocket, latestSocket, sampleLiveCall } from './helpers';
+import { installBudgetsFake } from './budgetsFake';
 import { installCallsFake } from './callsFake';
 import { installModesFake } from './modesFake';
 import { installProvidersFake } from './providersFake';
@@ -110,6 +112,13 @@ describe('axe baseline', () => {
     await screen.findByRole('table', { name: 'Call history' });
     await user.click(screen.getByRole('button', { name: 'View call CALLER-A' }));
     await screen.findByRole('article', { name: 'Call detail' });
+    expect(await criticalViolations(container)).toEqual([]);
+  });
+
+  it('budgets page with spend bars and caps form has zero critical violations', async () => {
+    installBudgetsFake();
+    const { container } = render(<BudgetsPage />);
+    await screen.findByRole('heading', { name: 'Current spend vs caps' });
     expect(await criticalViolations(container)).toEqual([]);
   });
 

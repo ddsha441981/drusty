@@ -18,6 +18,7 @@ use policy::{ControlRegistry, ModeRegistry, ModeSnapshot};
 use ports::notify::Notify;
 use ports::pii_vault::PiiVault;
 use ports::Task;
+use router::budget::{Config as BudgetConfig, Store as BudgetStore};
 use router::pool::{RouteEntry, RouteStore};
 use router::vault::{KeyStore, MasterKey};
 use sqlx::PgPool;
@@ -27,6 +28,7 @@ use uuid::Uuid;
 
 pub mod actions;
 pub mod auth;
+pub mod budgets;
 pub mod calls;
 pub mod digests;
 pub mod export;
@@ -60,6 +62,9 @@ pub enum Error {
     /// Vault operation failed.
     #[error("key vault error")]
     Vault(#[from] router::vault::Error),
+    /// Budget config load failed.
+    #[error("budget config error")]
+    Budget(#[from] router::budget::Error),
     /// Mode config registry load failed.
     #[error("mode registry error")]
     Modes(#[from] policy::ModeError),
@@ -161,6 +166,7 @@ pub struct AppState {
     config: Config,
     routes: HashMap<Task, RouteStore>,
     modes: ModeRegistry,
+    budgets: BudgetStore,
     http: reqwest::Client,
     pii: Option<Arc<dyn PiiVault>>,
     notify: Option<Arc<dyn Notify>>,
@@ -182,6 +188,9 @@ impl AppState {
         let modes =
             ModeRegistry::from_db(&pool, ports::pii_vault::TenantId::new(config.tenant_id()))
                 .await?;
+        let budgets =
+            BudgetStore::from_db(&pool, ports::pii_vault::TenantId::new(config.tenant_id()))
+                .await?;
         let http = reqwest::Client::builder()
             .timeout(config.ping_timeout())
             .build()?;
@@ -191,6 +200,7 @@ impl AppState {
             config,
             routes,
             modes,
+            budgets,
             http,
             pii: None,
             notify: None,
@@ -245,6 +255,21 @@ impl AppState {
     /// Subscribes to mode snapshot reloads (T-063 write-through).
     pub fn subscribe_modes(&self) -> watch::Receiver<Arc<ModeSnapshot>> {
         self.modes.subscribe()
+    }
+
+    /// Hot-reloadable budget config store (T-065; T-077 reads this).
+    pub fn budget_store(&self) -> &BudgetStore {
+        &self.budgets
+    }
+
+    /// Current budget config snapshot (T-065).
+    pub fn current_budget(&self) -> Arc<BudgetConfig> {
+        self.budgets.current()
+    }
+
+    /// Subscribes to budget config reloads (T-065 write-through).
+    pub fn subscribe_budget(&self) -> watch::Receiver<Arc<BudgetConfig>> {
+        self.budgets.subscribe()
     }
 
     /// Registry of live call control channels used by the action endpoints.
@@ -326,6 +351,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/routes/{task}/order", put(routes::reorder))
         .route("/modes", get(modes::list))
         .route("/modes/{name}", put(modes::update))
+        .route("/budgets", get(budgets::get).put(budgets::update))
         .route("/calls", get(calls::list))
         .route("/calls/search", get(calls::search))
         .route("/calls/{call_id}", get(calls::detail))

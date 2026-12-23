@@ -45,6 +45,27 @@ export function installFetch(options: Partial<FakeServer> = {}): FakeServer {
       if ((url === '/calls' || url.startsWith('/calls?')) && method === 'GET') {
         return json({ calls: [], total: 0, limit: 20, offset: 0 }, 200);
       }
+      if (url === '/budgets' && method === 'GET') {
+        return json(
+          {
+            config: {
+              alert_threshold: 0.8,
+              breach_action: 'degrade_ladder',
+              tenant_caps: { daily_usd: null, monthly_usd: null },
+              task_caps: {},
+            },
+            spend: {
+              day: '2026-12-24',
+              month: '2026-12',
+              daily_spent_usd: 0,
+              monthly_spent_usd: 0,
+              tasks: [],
+            },
+            tasks: ['brain', 'classify', 'summary', 'embed'],
+          },
+          200,
+        );
+      }
       if (url === '/modes' && method === 'GET') {
         return json({ modes: [] }, 200);
       }

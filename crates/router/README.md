@@ -150,3 +150,20 @@ Adapter `router::openai::Client` (F-13, `references/verified-facts.md`):
   `tests/metering_db.rs` (gated on `DATABASE_URL`) runs a mock completion
   through `FallbackChain`, meters it, checks the `usage_log` row, the report
   aggregate, and the CLI output end to end.
+
+## Budget config store (T-065)
+
+- `budget` module: `BudgetConfig { alert_threshold, breach_action (BreachAction:
+  DegradeLadder | MessageOnly | AlertOnly), tenant_caps, task_caps }` with
+  `Caps { daily_usd: Option<f64>, monthly_usd: Option<f64> }`.
+- `BudgetConfig::validate` enforces `0 < alert_threshold < 1`, finite positive
+  caps (zero/negative/NaN rejected) and task slugs from `CAP_TASKS`
+  (`brain`, `classify`, `summary`, `embed`).
+- Persistence: `load(pool, tenant)` / `save(pool, tenant, &config)` on
+  `budget_config` (caps stored as JSON `{"tenant": …, "tasks": {task: …}}`);
+  a missing row loads as defaults (`0.8`, `degrade_ladder`, no caps).
+- `BudgetStore` mirrors `policy::ModeRegistry`: `from_db`, `current()`
+  (`Arc<BudgetConfig>`), `subscribe()` (watch channel) and `reload(config)`
+  (validates, swaps, logs `budget_config_reloaded`, broadcasts). The T-077
+  budget enforcement engine will read `current()` per completion and flip
+  `degrade::BudgetFlags { allow_paid }` / message-only state on breach.

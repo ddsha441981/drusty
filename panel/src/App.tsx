@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { BudgetsPage } from './pages/BudgetsPage';
 import { CallsPage } from './pages/CallsPage';
 import { LivePage } from './pages/LivePage';
 import { LoginPage } from './pages/LoginPage';
@@ -33,6 +34,7 @@ export function App(): React.JSX.Element {
           <Route path="calls" element={<CallsPage />} />
           <Route path="providers" element={<ProvidersPage />} />
           <Route path="modes" element={<ModesPage />} />
+          <Route path="budgets" element={<BudgetsPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>
