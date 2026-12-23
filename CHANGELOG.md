@@ -1,4 +1,4 @@
-## Unreleased ([d5baa11..b0543cb](https://github.com/ddsha441981/drusty/compare/d5baa11..b0543cb))
+## Unreleased ([d5baa11..dd95601](https://github.com/ddsha441981/drusty/compare/d5baa11..dd95601))
 #### CI
 - **(actions)** mark T-003 done after CI verification [T-003] - ([cfc596d](https://github.com/ddsha441981/drusty/commit/cfc596d438c169ab9d2f64c32c1c3ccac4e7d84e)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(actions)** grant pull-requests read scope for gitleaks on PRs [T-003] - ([3b159c5](https://github.com/ddsha441981/drusty/commit/3b159c5dc217794e5efccf378fe93e2d7d383db9)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -17,6 +17,7 @@
 - **(ports)** mark T-009 done after QA pass [T-009] - ([47c2780](https://github.com/ddsha441981/drusty/commit/47c2780e28e9805525761ec702b9eacc8f21adbb)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(repo)** add readme, changelog, license, justfile and cog config [T-001] - ([8186ec7](https://github.com/ddsha441981/drusty/commit/8186ec74b4ddf5ef915f684b0d5916eab6116f54)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(repo)** initialize code repository [T-001] - ([d5baa11](https://github.com/ddsha441981/drusty/commit/d5baa11f10b5946e089d08afcb21b5df6a18488e)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(router)** mark T-021 done after QA pass [T-021] - ([dd95601](https://github.com/ddsha441981/drusty/commit/dd9560169ac23d4b436f73d9ae7710722a29863d)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** mark T-020 done after QA pass [T-020] - ([b0543cb](https://github.com/ddsha441981/drusty/commit/b0543cb3fc8dd85716e3d025fca446ffa952b479)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** mark T-019 done after QA pass [T-019] - ([a310725](https://github.com/ddsha441981/drusty/commit/a31072523ef06de5ba3e9da41b78bd7d5e980190)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** mark T-018 done after QA pass [T-018] - ([1a91fae](https://github.com/ddsha441981/drusty/commit/1a91fae5640bab015e1bb1d091f02f6125869f8a)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -26,6 +27,7 @@
 - **(workspace)** add core purity grep gate script [T-001] - ([6c6639b](https://github.com/ddsha441981/drusty/commit/6c6639bbe82f394c7499e902ee05914aaf785a46)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** scaffold cargo workspace with crate skeletons [T-001] - ([f036f5e](https://github.com/ddsha441981/drusty/commit/f036f5efe5ad2fbb0d7868900f8b350e11b12263)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Documentation
+- **(changelog)** regenerate from conventional commits [T-020] - ([507b9f2](https://github.com/ddsha441981/drusty/commit/507b9f29ac13a54556e0168395e73e7cd39fb87a)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-019] - ([c6b44a8](https://github.com/ddsha441981/drusty/commit/c6b44a80bf98efd22b60e5db6f7761a51c0cb8e4)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-018] - ([1fcecd1](https://github.com/ddsha441981/drusty/commit/1fcecd1ca40afa2d22e081479895162526fd68bd)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-017] - ([8546de1](https://github.com/ddsha441981/drusty/commit/8546de166d9b38e72915ce6a34a4b1501712763e)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -56,6 +58,7 @@
 - **(memory)** mark T-004 done after QA pass [T-004] - ([7c8d581](https://github.com/ddsha441981/drusty/commit/7c8d58189c5143701666530c1b613fadfff65d38)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(memory)** postgres baseline with tenant-scoped schema and RLS stubs [T-004] - ([b373f29](https://github.com/ddsha441981/drusty/commit/b373f2912d15dd66ff744dfd813d88330a674b0a)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(ports)** telephony port trait and twilio adapter skeleton [T-009] - ([1d26933](https://github.com/ddsha441981/drusty/commit/1d26933f24e69bd09368f005638f40175d3fb9f3)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(router)** usage_log metering with cost estimation [T-021] - ([786097d](https://github.com/ddsha441981/drusty/commit/786097d72cd67fce1212d8462340652c9de98535)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** task-based routes with hot-reloadable degradation ladder [T-020] - ([802f5f4](https://github.com/ddsha441981/drusty/commit/802f5f419258e3c2e5916c5eaf4f150bd1c30d1f)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** per-provider circuit breaker with cooldown and events [T-019] - ([395fcfe](https://github.com/ddsha441981/drusty/commit/395fcfeaf05e212837659aff2db8cdbbb599d5d3)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** candidate pool with fallback chain and chaos tests [T-018] - ([554c3d9](https://github.com/ddsha441981/drusty/commit/554c3d9ee376858333f2c7d7e3802fbf3ebe2b04)) - [@ddsha441981](https://github.com/ddsha441981)
