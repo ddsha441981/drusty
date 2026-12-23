@@ -124,6 +124,10 @@ mod tests {
             owner_app_identity: ports::telephony::AppIdentity::new("owner-app"),
             pii: None,
             labels: Arc::new(crate::identity::MemoryLabels::new()),
+            config: Arc::new(crate::config::Store::new(
+                crate::config::Config::code_defaults(),
+            )),
+            pool: None,
         })
     }
 

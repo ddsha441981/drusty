@@ -6,6 +6,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use gateway::config::{Config, Store};
 use gateway::echo;
 use gateway::fallback;
 use gateway::health;
@@ -41,7 +42,7 @@ async fn main() {
         .unwrap_or_else(|| DEFAULT_OWNER_APP_IDENTITY.to_owned());
     let auth_token = twilio_config.auth_token().to_owned();
     let account_sid = twilio_config.account_sid().to_owned();
-    let (pii, labels) = build_identity().await;
+    let (pii, labels, pool) = build_identity().await;
     let state = InboundState {
         telephony: Arc::new(twilio::Client::new(twilio_config)),
         auth_token,
@@ -51,6 +52,8 @@ async fn main() {
         owner_app_identity: AppIdentity::new(owner_app_identity),
         pii,
         labels,
+        config: Arc::new(Store::new(Config::code_defaults())),
+        pool,
     };
     tracing::info!(
         guard = state.owner_number.is_some(),
@@ -96,29 +99,36 @@ async fn main() {
 }
 
 /// Wires caller tokenization (T-034) when `DATABASE_URL` + `MASTER_KEY` are
-/// available; otherwise runs in fail-safe unknown-caller mode.
-async fn build_identity() -> (Option<Arc<dyn PiiVault>>, Arc<dyn ContactLabels>) {
-    let (Ok(database_url), Ok(master_b64)) =
-        (std::env::var("DATABASE_URL"), std::env::var("MASTER_KEY"))
-    else {
-        tracing::warn!("DATABASE_URL or MASTER_KEY unset; caller tokenization disabled");
-        return (None, Arc::new(MemoryLabels::new()));
+/// available and consent-note persistence (T-038) whenever the database is
+/// reachable; otherwise runs in fail-safe unknown-caller mode.
+async fn build_identity() -> (
+    Option<Arc<dyn PiiVault>>,
+    Arc<dyn ContactLabels>,
+    Option<PgPool>,
+) {
+    let Ok(database_url) = std::env::var("DATABASE_URL") else {
+        tracing::warn!("DATABASE_URL unset; caller tokenization and consent persistence disabled");
+        return (None, Arc::new(MemoryLabels::new()), None);
+    };
+    let pool = match PgPool::connect(&database_url).await {
+        Ok(pool) => pool,
+        Err(err) => {
+            tracing::warn!(%err, "database connect failed; caller tokenization and consent persistence disabled");
+            return (None, Arc::new(MemoryLabels::new()), None);
+        }
+    };
+    let labels: Arc<dyn ContactLabels> = Arc::new(PgLabels::new(pool.clone()));
+    let Ok(master_b64) = std::env::var("MASTER_KEY") else {
+        tracing::warn!("MASTER_KEY unset; caller tokenization disabled");
+        return (None, labels, Some(pool));
     };
     let master = match MasterKey::from_base64(&master_b64) {
         Ok(master) => master,
         Err(err) => {
             tracing::warn!(%err, "MASTER_KEY invalid; caller tokenization disabled");
-            return (None, Arc::new(MemoryLabels::new()));
+            return (None, labels, Some(pool));
         }
     };
-    let pool = match PgPool::connect(&database_url).await {
-        Ok(pool) => pool,
-        Err(err) => {
-            tracing::warn!(%err, "database connect failed; caller tokenization disabled");
-            return (None, Arc::new(MemoryLabels::new()));
-        }
-    };
-    let labels: Arc<dyn ContactLabels> = Arc::new(PgLabels::new(pool.clone()));
-    let vault: Arc<dyn PiiVault> = Arc::new(Vault::new(pool, master));
-    (Some(vault), labels)
+    let vault: Arc<dyn PiiVault> = Arc::new(Vault::new(pool.clone(), master));
+    (Some(vault), labels, Some(pool))
 }

@@ -1,6 +1,7 @@
 //! Call gateway: TwiML webhook, Media Streams WebSocket and session orchestration.
 
 pub mod config;
+pub mod consent;
 pub mod echo;
 pub mod fallback;
 pub mod health;

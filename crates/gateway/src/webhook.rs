@@ -8,6 +8,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use sqlx::PgPool;
+
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{header, HeaderMap, StatusCode, Uri};
@@ -52,6 +54,11 @@ pub struct InboundState {
     pub pii: Option<Arc<dyn PiiVault>>,
     /// Contact label lookup (`contact_labels`) by tenant + alias.
     pub labels: Arc<dyn ContactLabels>,
+    /// Hot-reloadable gateway configuration (greeting / consent line).
+    pub config: Arc<crate::config::Store>,
+    /// Postgres pool for the `calls.consent_note` row; `None` logs only
+    /// (fail-safe: a dead DB never produces a dead call).
+    pub pool: Option<PgPool>,
 }
 
 /// Router exposing the inbound webhook route.
@@ -127,15 +134,35 @@ async fn inbound(
         return reject("invalid_public_url", StatusCode::INTERNAL_SERVER_ERROR);
     };
 
+    let greeting = state.config.current().greeting.clone();
     let inbound = InboundParams {
         call_sid: call_sid.clone(),
         stream_url,
         stream_params: stream_params(&caller),
+        greeting,
     };
 
     match state.telephony.inbound_twiml(&inbound).await {
         Ok(twiml) => {
             tracing::info!(call_sid = %call_sid, "inbound webhook accepted");
+            tracing::info!(
+                call_sid = %call_sid,
+                alias = %caller.alias,
+                event = "consent",
+                "consent disclosure line served in greeting"
+            );
+            if let Some(pool) = &state.pool {
+                if let Err(err) =
+                    crate::consent::record_note(pool, tenant, &call_sid, &caller.alias).await
+                {
+                    tracing::warn!(
+                        call_sid = %call_sid,
+                        error = %err,
+                        event = "consent_record_failed",
+                        "consent note persistence failed"
+                    );
+                }
+            }
             twiml_response(twiml)
         }
         Err(err) => {
@@ -266,6 +293,10 @@ mod tests {
             owner_app_identity: AppIdentity::new("owner-app"),
             pii: None,
             labels: Arc::new(crate::identity::MemoryLabels::new()),
+            config: Arc::new(crate::config::Store::new(
+                crate::config::Config::code_defaults(),
+            )),
+            pool: None,
         })
     }
 
@@ -332,7 +363,8 @@ mod tests {
                 Some("text/xml; charset=utf-8")
             );
             let prefix = format!(
-                "<Response><Connect><Stream url=\"wss://gateway.test/gateway/media/{CALL_SID}\">"
+                "<Response><Say language=\"hi-IN\">{}</Say><Connect><Stream url=\"wss://gateway.test/gateway/media/{CALL_SID}\">",
+                crate::config::DEFAULT_GREETING
             );
             assert!(body.starts_with(&prefix), "unexpected prefix: {body}");
             assert!(
@@ -602,5 +634,47 @@ mod tests {
         assert!(!is_valid_call_sid("CA/../../evil"));
         assert!(!is_valid_call_sid("CA 123"));
         assert!(!is_valid_call_sid(&"A".repeat(65)));
+    }
+    #[tokio::test]
+    async fn greeting_uses_tenant_config_and_logs_consent_event() {
+        capture_logs();
+        let Some(mut state) = state_with(PUBLIC_URL) else {
+            return;
+        };
+        state.config = Arc::new(crate::config::Store::new(
+            crate::config::Config::code_defaults(),
+        ));
+        state.config.reload(&[crate::config::Overlay {
+            greeting: Some("Custom <AI> & greeting".to_owned()),
+            ..crate::config::Overlay::default()
+        }]);
+        state.pii = Some(Arc::new(pii_guard::MemoryVault::new()));
+        let result = post_with(state, &base_params(), Some(VALID_SIG)).await;
+        assert!(result.is_ok(), "post failed: {result:?}");
+        if let Ok((status, _, body)) = result {
+            assert_eq!(status, StatusCode::OK);
+            assert!(
+                body.contains(
+                    "<Say language=\"hi-IN\">Custom &lt;AI&gt; &amp; greeting</Say><Connect><Stream"
+                ),
+                "config greeting missing: {body}"
+            );
+            assert!(!body.contains("<AI>"), "greeting not escaped: {body}");
+        }
+        let logs = captured_text();
+        assert!(logs.contains("\"event\":\"consent\""), "logs: {logs}");
+        assert!(logs.contains("CALLER-1"), "alias missing: {logs}");
+        assert!(!logs.contains("9876543210"), "raw number leaked: {logs}");
+    }
+
+    #[tokio::test]
+    async fn default_greeting_carries_consent_disclosure() {
+        let result = post(&base_params(), Some(VALID_SIG)).await;
+        assert!(matches!(
+            &result,
+            Ok((StatusCode::OK, _, body))
+                if body.contains("<Say language=\"hi-IN\">Namaste, ye call ek AI assistant dwara record ki ja rahi hai.")
+                    && body.contains("</Say><Connect><Stream")
+        ));
     }
 }
