@@ -22,3 +22,12 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
 - `load_configs(pool, tenant)` — reads enabled `modes` rows (`policy::text`) for the tenant and parses/validates each row; a malformed policy row returns `ModeError::InvalidPolicy` instead of dropping a mode.
 - Migration `0004_mode_configs` creates the `modes` table (tenant-scoped, RLS policy stub, rate check, unique `(tenant_id, name)`) and seeds the eight modes for the personal tenant; Tier-3 prompts (girlfriend/other/spam) are explicitly `PLACEHOLDER`-marked (ADR-016).
 - Tests: `cargo test -p policy modes` (unit) and `cargo test -p policy modes_db` (Postgres; skips without `DATABASE_URL`).
+
+## Night guard + availability truth (T-045)
+
+- `NightGuardConfig { enabled, start_hour, end_hour, tz, emergency_aliases }` — tenant-timezone aware window (default `enabled: true`, 22:00–07:00 `Asia/Kolkata`, start inclusive / end exclusive, midnight-crossing and same-day windows). `new`/`validate` reject invalid hours/start==end, unknown IANA timezone and non-`CALLER-<digits>` whitelist aliases (no raw numbers).
+- `is_night_active(now)` — converts an injected `jiff::Timestamp` into the tenant timezone (jiff timezone db) and checks the window; `evaluate(now, alias)` returns `NightGuardOutcome { night_active, message_only, notify }`, with `notify = Some(NightGuardNotification::EmergencyWhitelist { alias })` only when the window is active and the alias is whitelisted (alias-only payload).
+- `effective_policy(base_policy, now, alias)` — while the guard is active every mode becomes message-only: `transfer = never`, `schedule_callback = false`, `take_message = true`; base `detail_sharing` is preserved. Daytime returns the base policy unchanged.
+- `AvailabilityConfig` — strict tagged JSON `{"state":"busy"} | {"state":"meeting"} | {"state":"free_after","after":"5 PM"}`; `from_json` rejects unknown/missing fields and states, `validate` requires a short non-empty raw-number-free `after` phrase; `describe()` returns the verbatim status sentence.
+- `render_mode_prompt(mode, availability)` — replaces `{{availability}}` in the system prompt/context card, always injects the verbatim availability line, and appends `AVAILABILITY_HARD_RULE` (ADR-008: config is the only claimable status; refuse anything absent and take a message — never invent excuses).
+- Tests: `cargo test -p policy guard` — fake-clock window tests across IST/UTC/New York/Tokyo boundaries, validation/whitelist notify/effective-policy tests, availability prompt refusal tests and malformed-config rejections.
