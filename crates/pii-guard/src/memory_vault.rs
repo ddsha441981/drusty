@@ -8,7 +8,7 @@ use std::sync::{Mutex, MutexGuard};
 use async_trait::async_trait;
 use ports::pii_vault::{CallerAlias, Error, Label, PiiVault, TenantId};
 
-use crate::scrub_text_impl;
+use crate::scrub::Scrubber;
 use crate::RawNumber;
 
 #[derive(Default)]
@@ -24,15 +24,32 @@ struct State {
 }
 
 /// Process-local [`PiiVault`] implementation for tests and per-call maps.
-#[derive(Default)]
 pub struct MemoryVault {
     inner: Mutex<State>,
+    scrubber: Scrubber,
+}
+
+impl Default for MemoryVault {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl MemoryVault {
     /// Creates an empty in-memory vault.
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            inner: Mutex::new(State::default()),
+            scrubber: Scrubber::new(),
+        }
+    }
+
+    /// Creates an in-memory vault whose scrubber masks the owner's number too.
+    pub fn with_owner(owner: Option<&str>) -> Self {
+        Self {
+            inner: Mutex::new(State::default()),
+            scrubber: Scrubber::new().with_owner(owner),
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -81,6 +98,6 @@ impl PiiVault for MemoryVault {
     }
 
     async fn scrub_text(&self, _tenant: TenantId, text: &str) -> Result<String, Error> {
-        Ok(scrub_text_impl(text))
+        Ok(self.scrubber.scrub(text))
     }
 }

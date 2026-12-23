@@ -9,19 +9,33 @@ use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 
 use crate::crypto::MasterKey;
-use crate::scrub_text_impl;
+use crate::scrub::Scrubber;
 use crate::RawNumber;
 
 /// Tenant-scoped PII vault stored in `pii_map` with encrypted real numbers.
 pub struct Vault {
     pool: PgPool,
     master: MasterKey,
+    scrubber: Scrubber,
 }
 
 impl Vault {
     /// Creates a vault over the given pool and master key.
     pub fn new(pool: PgPool, master: MasterKey) -> Self {
-        Self { pool, master }
+        Self {
+            pool,
+            master,
+            scrubber: Scrubber::new(),
+        }
+    }
+
+    /// Creates a vault whose scrubber also masks the owner's own number.
+    pub fn with_owner(pool: PgPool, master: MasterKey, owner: Option<&str>) -> Self {
+        Self {
+            pool,
+            master,
+            scrubber: Scrubber::new().with_owner(owner),
+        }
     }
 }
 
@@ -94,6 +108,6 @@ impl PiiVault for Vault {
     }
 
     async fn scrub_text(&self, _tenant: TenantId, text: &str) -> Result<String, Error> {
-        Ok(scrub_text_impl(text))
+        Ok(self.scrubber.scrub(text))
     }
 }
