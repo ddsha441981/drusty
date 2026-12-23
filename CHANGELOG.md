@@ -1,4 +1,4 @@
-## Unreleased ([d5baa11..2bb3b55](https://github.com/ddsha441981/drusty/compare/d5baa11..2bb3b55))
+## Unreleased ([d5baa11..54a73af](https://github.com/ddsha441981/drusty/compare/d5baa11..54a73af))
 #### Bug Fixes
 - **(app)** pin lint old-target-api check for AGP 8.7 toolchain [T-067] - ([a00306f](https://github.com/ddsha441981/drusty/commit/a00306fcba15530623e46d9da591eafbe50f703c)) - [@ddsha441981](https://github.com/ddsha441981)
 #### CI
@@ -46,6 +46,7 @@
 - **(ports)** mark T-009 done after QA pass [T-009] - ([47c2780](https://github.com/ddsha441981/drusty/commit/47c2780e28e9805525761ec702b9eacc8f21adbb)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(repo)** add readme, changelog, license, justfile and cog config [T-001] - ([8186ec7](https://github.com/ddsha441981/drusty/commit/8186ec74b4ddf5ef915f684b0d5916eab6116f54)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(repo)** initialize code repository [T-001] - ([d5baa11](https://github.com/ddsha441981/drusty/commit/d5baa11f10b5946e089d08afcb21b5df6a18488e)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(router)** mark T-078 done after QA pass [T-078] - ([54a73af](https://github.com/ddsha441981/drusty/commit/54a73aff31cdbf9574c9b851d9a9242f2ed6bc06)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** mark T-077 done after QA pass [T-077] - ([ab44ff3](https://github.com/ddsha441981/drusty/commit/ab44ff3fe17db775c2c4ebac6cff1977d7409247)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** mark T-021 done after QA pass [T-021] - ([dd95601](https://github.com/ddsha441981/drusty/commit/dd9560169ac23d4b436f73d9ae7710722a29863d)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** mark T-020 done after QA pass [T-020] - ([b0543cb](https://github.com/ddsha441981/drusty/commit/b0543cb3fc8dd85716e3d025fca446ffa952b479)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -57,6 +58,7 @@
 - **(workspace)** add core purity grep gate script [T-001] - ([6c6639b](https://github.com/ddsha441981/drusty/commit/6c6639bbe82f394c7499e902ee05914aaf785a46)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** scaffold cargo workspace with crate skeletons [T-001] - ([f036f5e](https://github.com/ddsha441981/drusty/commit/f036f5efe5ad2fbb0d7868900f8b350e11b12263)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Documentation
+- **(changelog)** regenerate from conventional commits [T-067] - ([c0c380d](https://github.com/ddsha441981/drusty/commit/c0c380dcbe05ff560f390a50c7572264cec9ad63)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-077] - ([1fc3026](https://github.com/ddsha441981/drusty/commit/1fc3026f3079285caeced18e949e580c8408b119)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-065] - ([654dbe2](https://github.com/ddsha441981/drusty/commit/654dbe201f2b25db423982bffe0106d89fe3f1f6)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-064] - ([7b0211c](https://github.com/ddsha441981/drusty/commit/7b0211cd0f44a978702dc4a00f7e9a07262f3bfe)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -143,6 +145,7 @@
 - **(policy)** mode config objects with registry and hot-reload [T-039] - ([4af478a](https://github.com/ddsha441981/drusty/commit/4af478a2c230d8493f82df8d043f55c6e61c2919)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(policy)** tool-calls reference aliases, action layer resolves [T-036] - ([68212eb](https://github.com/ddsha441981/drusty/commit/68212eb39d47f1bd7aeaa0de1bf54731b7f6430d)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(ports)** telephony port trait and twilio adapter skeleton [T-009] - ([1d26933](https://github.com/ddsha441981/drusty/commit/1d26933f24e69bd09368f005638f40175d3fb9f3)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(router)** rate-limit predictive drain and quota reset scheduler [T-078] - ([58c2cc1](https://github.com/ddsha441981/drusty/commit/58c2cc146d0556e5768e5f4ee9b9be461e7312db)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** daily budget caps with auto-degrade to message-only [T-077] - ([e523312](https://github.com/ddsha441981/drusty/commit/e5233126b29d3b39c0c471146e1071636d3cab3e)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** usage_log metering with cost estimation [T-021] - ([786097d](https://github.com/ddsha441981/drusty/commit/786097d72cd67fce1212d8462340652c9de98535)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** task-based routes with hot-reloadable degradation ladder [T-020] - ([802f5f4](https://github.com/ddsha441981/drusty/commit/802f5f419258e3c2e5916c5eaf4f150bd1c30d1f)) - [@ddsha441981](https://github.com/ddsha441981)
