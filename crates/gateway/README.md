@@ -153,3 +153,23 @@ else sees them (ADR-015):
   alias, fallbacks, no-raw dump); webhook tests (alias/label/masked params,
   raw absent, owner loop-guard alias); media bootstrap tests; DB integration
   `tests/identity_db.rs` (Vault + `contact_labels` label resolution).
+
+## Consent line + timestamped consent note (T-038)
+
+- Greeting: `Config::greeting` (code default `DEFAULT_GREETING`, layered via
+  `Overlay.greeting`, hot-reloaded by `config::Store`) is served by the inbound
+  webhook as TwiML `<Say language="hi-IN">…</Say>` before
+  `<Connect><Stream>` — the caller hears the AI-recording disclosure before
+  the media stream (recording) starts. Text is XML-escaped by the TwiML
+  builder. Owner loop-guard calls skip screening/recording and have no
+  consent row.
+- Consent note: `src/consent.rs` — `CONSENT_NOTE_PREFIX` +
+  `record_note(pool, tenant, call_sid, alias)` inserts `calls` with
+  `consent_note = "AI recording disclosed in greeting at <UTC RFC3339>"`
+  (`ON CONFLICT (tenant_id, call_sid) DO NOTHING`, retries keep the first
+  note). Migration `0003_consent_note` enforces `NOT NULL` + non-blank check.
+- `InboundState` carries `config: Arc<config::Store>` and `pool: Option<PgPool>`.
+  Accepted screened calls log `event = "consent"` (`call_sid`, `alias` — never
+  the raw number). DB failure logs `event = "consent_record_failed"` and the
+  call still answers (fail-safe). `tests/consent_db.rs` covers greeting,
+  row/alias, timestamp format, retry idempotency and schema constraints.

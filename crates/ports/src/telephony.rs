@@ -90,6 +90,9 @@ pub struct InboundParams {
     /// Key/value parameters attached to the media stream `start` event
     /// (tenant id, short-lived session token — never secrets).
     pub stream_params: BTreeMap<String, String>,
+    /// Greeting spoken before the media stream connects; carries the
+    /// AI-recording consent disclosure (ADR-009, T-038). Empty skips the line.
+    pub greeting: String,
 }
 
 /// Identity of the owner's companion-app VoIP client to dial for takeover (ADR-003).
@@ -244,6 +247,7 @@ mod tests {
             call_sid: CallSid::new("CA-test"),
             stream_url: "wss://example.test/gateway/media/CA-test".to_owned(),
             stream_params: BTreeMap::from([("tenant".to_owned(), "personal".to_owned())]),
+            greeting: "Namaste".to_owned(),
         };
         assert_eq!(
             params.stream_params.get("tenant").map(String::as_str),
@@ -284,6 +288,7 @@ mod tests {
             call_sid: CallSid::new("CA-test"),
             stream_url: "wss://example.test/gateway/media/CA-test".to_owned(),
             stream_params: BTreeMap::new(),
+            greeting: "Namaste".to_owned(),
         };
         let twiml = poll_now(telephony.inbound_twiml(&params));
         assert!(matches!(

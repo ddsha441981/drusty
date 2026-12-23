@@ -92,6 +92,7 @@ mod tests {
                 call_sid: CallSid::new("CA123"),
                 stream_url: "wss://gateway.test/gateway/media/CA123".to_owned(),
                 stream_params: BTreeMap::from([("tenant".to_owned(), "personal".to_owned())]),
+                greeting: "Namaste, AI assistant recording".to_owned(),
             };
             let result = poll_now(client.inbound_twiml(&params));
             assert!(matches!(

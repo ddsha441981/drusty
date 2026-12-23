@@ -16,9 +16,11 @@ pub struct Stream {
     pub parameters: BTreeMap<String, String>,
 }
 
-/// `<Response><Connect><Stream …></Stream></Connect></Response>` document.
+/// `<Response>[<Say>…</Say>]<Connect><Stream …></Stream></Connect></Response>` document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectStream {
+    /// Optional greeting spoken before the stream connects (ADR-009 consent line).
+    pub greeting: Option<String>,
     /// The stream verb to connect on answer.
     pub stream: Stream,
 }
@@ -26,7 +28,13 @@ pub struct ConnectStream {
 impl ConnectStream {
     /// Renders the typed document to TwiML XML with escaped attribute values.
     pub fn to_twiml(&self) -> TwiML {
-        let mut xml = String::from("<Response><Connect><Stream url=\"");
+        let mut xml = String::from("<Response>");
+        if let Some(greeting) = self.greeting.as_deref().filter(|text| !text.is_empty()) {
+            xml.push_str("<Say language=\"hi-IN\">");
+            push_escaped(&mut xml, greeting);
+            xml.push_str("</Say>");
+        }
+        xml.push_str("<Connect><Stream url=\"");
         push_escaped(&mut xml, &self.stream.url);
         xml.push_str("\">");
         for (name, value) in &self.stream.parameters {
@@ -41,9 +49,11 @@ impl ConnectStream {
     }
 }
 
-/// Builds the inbound-call TwiML document from port parameters.
+/// Builds the inbound-call TwiML document from port parameters: consent
+/// greeting (`<Say language="hi-IN">`) then the media stream connect.
 pub fn inbound_connect_stream(params: &InboundParams) -> TwiML {
     ConnectStream {
+        greeting: Some(params.greeting.clone()),
         stream: Stream {
             url: params.stream_url.clone(),
             parameters: params.stream_params.clone(),
@@ -208,6 +218,7 @@ mod tests {
                 ("session".to_owned(), "abc".to_owned()),
                 ("tenant".to_owned(), "personal".to_owned()),
             ]),
+            greeting: "Namaste, ye call ek AI assistant dwara record ki ja rahi hai. Main kaise madad kar sakta hoon?".to_owned(),
         }
     }
 
@@ -216,7 +227,7 @@ mod tests {
         let twiml = inbound_connect_stream(&sample_params());
         assert_eq!(
             twiml.as_str(),
-            "<Response><Connect><Stream url=\"wss://gateway.test/gateway/media/CA123\">\
+            "<Response><Say language=\"hi-IN\">Namaste, ye call ek AI assistant dwara record ki ja rahi hai. Main kaise madad kar sakta hoon?</Say><Connect><Stream url=\"wss://gateway.test/gateway/media/CA123\">\
              <Parameter name=\"session\" value=\"abc\"/>\
              <Parameter name=\"tenant\" value=\"personal\"/>\
              </Stream></Connect></Response>"
@@ -226,6 +237,7 @@ mod tests {
     #[test]
     fn escapes_all_attribute_values() {
         let doc = ConnectStream {
+            greeting: None,
             stream: Stream {
                 url: "wss://x/a?b=1&c=2".to_owned(),
                 parameters: BTreeMap::from([("tenant".to_owned(), "\"<&'>".to_owned())]),
@@ -242,6 +254,7 @@ mod tests {
     #[test]
     fn injection_attempt_stays_escaped() {
         let doc = ConnectStream {
+            greeting: None,
             stream: Stream {
                 url: "wss://x".to_owned(),
                 parameters: BTreeMap::from([(
@@ -335,6 +348,38 @@ mod tests {
     #[test]
     fn no_parameters_renders_empty_stream() {
         let doc = ConnectStream {
+            greeting: None,
+            stream: Stream {
+                url: "wss://x".to_owned(),
+                parameters: BTreeMap::new(),
+            },
+        };
+        assert_eq!(
+            doc.to_twiml().as_str(),
+            "<Response><Connect><Stream url=\"wss://x\"></Stream></Connect></Response>"
+        );
+    }
+    #[test]
+    fn greeting_escape_stays_in_say_text() {
+        let doc = ConnectStream {
+            greeting: Some("AI <record> & \"quoted\"".to_owned()),
+            stream: Stream {
+                url: "wss://x".to_owned(),
+                parameters: BTreeMap::new(),
+            },
+        };
+        let xml = doc.to_twiml().into_string();
+        assert_eq!(
+            xml,
+            "<Response><Say language=\"hi-IN\">AI &lt;record&gt; &amp; &quot;quoted&quot;</Say><Connect><Stream url=\"wss://x\"></Stream></Connect></Response>"
+        );
+        assert!(!xml.contains("<record>"));
+    }
+
+    #[test]
+    fn empty_greeting_skips_say_verb() {
+        let doc = ConnectStream {
+            greeting: Some(String::new()),
             stream: Stream {
                 url: "wss://x".to_owned(),
                 parameters: BTreeMap::new(),
