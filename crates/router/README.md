@@ -75,3 +75,25 @@ Adapter `router::openai::Client` (F-13, `references/verified-facts.md`):
   filter skip. `tests/pool_db.rs` (runs when `DATABASE_URL` is set): tenant,
   task, disabled-provider filtering and failover order against `routes` +
   `providers`.
+
+## Circuit breaker (T-019)
+
+- `router::breaker::Breaker` — per-provider state machine:
+  `State::{Closed, Open { until }, HalfOpen}`; `Config { failure_threshold,
+  cooldown }` with 3 failures / 30 s defaults.
+- Pure transitions with explicit `now: Instant`: `allow_at`,
+  `record_failure_at`, `record_success_at`. Closed failures hit the threshold
+  → `Open { until: now + cooldown }`; after cooldown the next `allow_at`
+  admits a single half-open probe; probe success closes and resets failures,
+  probe failure re-opens for a full cooldown. Extra requests while a probe is
+  in flight are denied.
+- Pool integration: `impl HealthFilter for Breaker` (uses `Instant::now()`),
+  so `pool::select(entries, &breaker)` skips open providers in order.
+- Events: every transition emits a `tracing` event (`event =
+  "breaker_transition"`, `provider_id`, `transition`) and is appended to a
+  bounded in-memory log (`EVENT_LOG_CAPACITY = 256`), queryable via
+  `events()`, `events_for(provider_id)`, and `statuses()` (state, failure
+  count, probe flag) for the future Health page.
+- Tests: unit state-transition tests (threshold, cooldown boundary, single
+  probe, probe success/failure, bounded log) + chaos scenario
+  `chaos_open_breaker_skips_provider_for_cooldown_window`.

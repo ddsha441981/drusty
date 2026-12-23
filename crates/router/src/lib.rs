@@ -1,6 +1,7 @@
 //! Model router: provider pool, fallback strategies, circuit breaker,
 //! encrypted key vault and usage metering.
 
+pub mod breaker;
 pub mod openai;
 pub mod pool;
 pub mod sse;

@@ -3,10 +3,12 @@
 use std::result::Result;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use ports::{Brain, BrainError, BrainRequest, ChatMessage, Role, TokenChunk, TokenStream};
+use router::breaker::{Breaker, Config as BreakerConfig, State as BreakerState};
 use router::pool::{order_entries, select, AllowAll, HealthFilter, RouteEntry};
 use router::strategy::{failover_on, Candidate, Error, FallbackChain, Strategy};
 use uuid::Uuid;
@@ -276,4 +278,61 @@ async fn chaos_candidates_follow_priority_and_weight_order() {
     assert_eq!(probes[1].calls(), 0);
     assert_eq!(probes[2].calls(), 0);
     assert_eq!(probes[3].calls(), 0);
+}
+
+#[tokio::test]
+async fn chaos_open_breaker_skips_provider_for_cooldown_window() {
+    let entries = vec![
+        entry(1, 10, 1, 1, "primary-model", None),
+        entry(2, 20, 1, 2, "backup-model", None),
+    ];
+    let breaker = Breaker::new(BreakerConfig {
+        failure_threshold: 1,
+        cooldown: Duration::from_secs(30),
+    });
+    let t0 = Instant::now();
+    breaker.record_failure_at(entries[0].provider_id, t0);
+    assert!(matches!(
+        breaker.state_of(entries[0].provider_id),
+        BreakerState::Open { .. }
+    ));
+
+    let during_cooldown = select(&entries, &breaker);
+    let ids: Vec<u128> = during_cooldown
+        .iter()
+        .map(|e| e.provider_id.as_u128())
+        .collect();
+    assert_eq!(ids, vec![2], "open breaker must skip provider 1");
+
+    let probe_at = t0 + Duration::from_secs(30);
+    assert!(breaker.allow_at(entries[0].provider_id, probe_at));
+    assert_eq!(
+        breaker.state_of(entries[0].provider_id),
+        BreakerState::HalfOpen
+    );
+    assert!(!breaker.allow_at(entries[0].provider_id, probe_at));
+    breaker.record_success_at(entries[0].provider_id, probe_at);
+    assert_eq!(
+        breaker.state_of(entries[0].provider_id),
+        BreakerState::Closed
+    );
+
+    let after_cooldown = select(&entries, &breaker);
+    let ids: Vec<u128> = after_cooldown
+        .iter()
+        .map(|e| e.provider_id.as_u128())
+        .collect();
+    assert_eq!(ids, vec![1, 2], "provider 1 returns after probe success");
+
+    let (first, first_probe) = candidate(entries[0].clone(), Behavior::Serve(&["p1"]));
+    let (second, second_probe) = candidate(entries[1].clone(), Behavior::Serve(&["p2"]));
+    let candidates = [first, second];
+    let messages = messages();
+    let item = match FallbackChain.stream(&candidates, &messages).await {
+        Ok(mut stream) => stream.next().await,
+        Err(_) => None,
+    };
+    assert!(matches!(item, Some(Ok(TokenChunk { ref text })) if text == "p1"));
+    assert_eq!(first_probe.calls(), 1);
+    assert_eq!(second_probe.calls(), 0);
 }
