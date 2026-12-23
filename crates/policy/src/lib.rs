@@ -4,9 +4,14 @@
 //! a vault alias, and the action layer resolves it after the ADR-007 policy
 //! gate. See [`tools`].
 
+pub mod guard;
 pub mod modes;
 pub mod tools;
 
+pub use guard::{
+    render_mode_prompt, AvailabilityConfig, NightGuardConfig, NightGuardError,
+    NightGuardNotification, NightGuardOutcome, AVAILABILITY_HARD_RULE,
+};
 pub use modes::{
     load_configs, next_change, DetailSharing, LanguageMix, ModeConfig, ModeError, ModeKind,
     ModePolicy, ModeRegistry, ModeSnapshot, TransferMode,
