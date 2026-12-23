@@ -14,9 +14,12 @@ workspace = true
 aes-gcm = "0.10"
 async-trait = "0.1"
 base64 = "0.22"
+futures-util = "0.3"
 ports = { version = "0.1", path = "../ports" }
+regex = "1"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid"] }
 thiserror = "2"
+tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"
 
