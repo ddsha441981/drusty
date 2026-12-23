@@ -5,6 +5,7 @@
 //! gate. See [`tools`].
 
 pub mod actions;
+pub mod digests;
 pub mod events;
 pub mod flow;
 pub mod guard;
@@ -14,6 +15,11 @@ pub mod tools;
 pub use actions::{
     event_name, state_name, ActionResult, ActionStatus, CallAction, ControlChannel, ControlError,
     ControlRegistry, ControlSender, ControlledSession, ACTION_TIMEOUT, CONTROL_CAPACITY,
+};
+pub use digests::{
+    build_call_digest, build_daily_digest, local_day_window, next_digest_at, DailyDigestInput,
+    DayWindow, NotableCall, ScheduleError, DEFAULT_DIGEST_HOUR, DEFAULT_DIGEST_TZ, EVENT_CALL,
+    EVENT_DAILY, MAX_CALL_BODY_CHARS, MAX_DAILY_BODY_CHARS,
 };
 pub use events::{
     build_notification, run_outbox_consumer, CallContext, CallEvent, CallEventKind, EventBus,

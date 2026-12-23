@@ -15,6 +15,7 @@ use axum::middleware;
 use axum::routing::{get, post};
 use axum::Router;
 use policy::ControlRegistry;
+use ports::notify::Notify;
 use ports::pii_vault::PiiVault;
 use ports::Task;
 use router::pool::{RouteEntry, RouteStore};
@@ -26,6 +27,7 @@ use uuid::Uuid;
 
 pub mod actions;
 pub mod auth;
+pub mod digests;
 pub mod export;
 pub mod feedback;
 pub mod live_feed;
@@ -153,6 +155,7 @@ pub struct AppState {
     routes: HashMap<Task, RouteStore>,
     http: reqwest::Client,
     pii: Option<Arc<dyn PiiVault>>,
+    notify: Option<Arc<dyn Notify>>,
     controls: ControlRegistry,
     idempotency: Mutex<HashMap<(Uuid, String), (u16, serde_json::Value)>>,
     sessions: panel_auth::PanelAuth,
@@ -178,6 +181,7 @@ impl AppState {
             routes,
             http,
             pii: None,
+            notify: None,
             controls: ControlRegistry::new(),
             idempotency: Mutex::new(HashMap::new()),
             sessions: panel_auth::PanelAuth::new(),
@@ -189,6 +193,17 @@ impl AppState {
     pub fn with_pii(mut self, vault: Arc<dyn PiiVault>) -> Self {
         self.pii = Some(vault);
         self
+    }
+
+    /// Attaches the owner push adapter used by per-call + daily digests (T-057).
+    pub fn with_notify(mut self, notify: Arc<dyn Notify>) -> Self {
+        self.notify = Some(notify);
+        self
+    }
+
+    /// Owner push adapter, when configured (digest pushes disabled otherwise).
+    pub(crate) fn notify(&self) -> Option<&Arc<dyn Notify>> {
+        self.notify.as_ref()
     }
 
     pub(crate) fn pool(&self) -> &PgPool {

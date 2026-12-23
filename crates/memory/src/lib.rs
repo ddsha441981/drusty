@@ -20,6 +20,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 pub mod calls;
+pub mod digests;
 pub mod feedback;
 pub mod labels;
 pub mod summaries;
@@ -30,6 +31,7 @@ pub use calls::{
     MAX_CONSENT_NOTE_CHARS, MAX_QUERY_LIMIT, MAX_SEARCH_QUERY_CHARS, MAX_TRANSCRIPT_CHARS,
     MAX_URGENCY,
 };
+pub use digests::{daily_stats, DailyStats, NotableCall, MAX_NOTABLE_CALLS, NOTABLE_URGENCY};
 pub use feedback::{
     outcome_stats, save_rating, ModeOutcome, MonthlyOutcome, OutcomeStats, Rating, StoredRating,
     MAX_UP_RATE_BPS,
