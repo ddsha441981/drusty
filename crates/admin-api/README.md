@@ -58,3 +58,28 @@ Authenticated (bearer middleware) `POST` routes steering a live call:
 - Actions are dispatched via `policy::ControlRegistry` to the live session's `ControlChannel` (bounded, 16) which the session runs inside its `tokio::select!` loop. Guards/idempotency: Accept from Conversing → Transferring + `transfer_requested`; double-accept → `duplicate`; take-message → TakingMessage; decline → Ended + `call_ended`.
 - Idempotent replays: repeating a request with the same `Idempotency-Key` returns the cached status+body for that call (in-memory per process).
 - Tests: `tests/actions_db.rs` (gated on `DATABASE_URL`) covers the HTTP status matrix with a mock session loop.
+
+## Panel scaffold + single-user auth (T-060)
+
+- `POST /auth/login` `{ password }` → 200 `{ ok: true }` with
+  `Set-Cookie: drusty_session=<64 hex>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=43200`
+  (12 h TTL, at most 32 live sessions, oldest evicted); 400 empty/>1024-char
+  password; 401 wrong password; 429 `{ error: "too many attempts" }` +
+  `Retry-After` once 5 failures occur inside a 60 s window (even the right
+  password is blocked until the window rolls; a success clears the window).
+  Password compare is constant-time and fail-closed on empty config.
+- `POST /auth/logout` → 204, revokes the presented token and returns
+  `Max-Age=0` clear cookie. `GET /auth/session` → 200 `{ authenticated: true }`
+  for a live cookie **or** bearer `ADMIN_PASSWORD`, else 401.
+- Protected routes (`/providers*`, `/calls/{id}/accept|take-message|decline`)
+  accept a live session cookie or the existing `Authorization: Bearer`
+  password. `/calls/{id}/export` keeps its optional-bearer contract.
+- Static SPA: `Config::panel_dir` (default `panel/dist`, `PANEL_DIR` env
+  override, `Config::with_panel_dir`) is served via tower-http
+  `ServeDir` with `index.html` fallback for client-side deep links. API routes
+  are registered before the fallback so they are never swallowed.
+- Tests: unit tests in `src/panel_auth.rs` (cookie parsing, limiter lockout +
+  window recovery with paused Tokio time, session expiry/revocation);
+  `tests/auth_session.rs` (gated on `DATABASE_URL`) e2e login/cookie flags/
+  session/logout/bearer/rate-limit 429 + `Retry-After`, and static index,
+  asset, and deep-link fallback serving.

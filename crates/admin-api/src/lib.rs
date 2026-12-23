@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -20,11 +21,13 @@ use router::pool::{RouteEntry, RouteStore};
 use router::vault::{KeyStore, MasterKey};
 use sqlx::PgPool;
 use tokio::sync::watch;
+use tower_http::services::{ServeDir, ServeFile};
 use uuid::Uuid;
 
 pub mod actions;
 pub mod auth;
 pub mod export;
+pub mod panel_auth;
 pub mod providers;
 
 /// Personal tenant id seeded by the baseline migration (v1 single-user).
@@ -62,6 +65,7 @@ pub struct Config {
     admin_password: String,
     tenant_id: Uuid,
     ping_timeout: Duration,
+    panel_dir: PathBuf,
 }
 
 impl fmt::Debug for Config {
@@ -70,6 +74,7 @@ impl fmt::Debug for Config {
             .field("admin_password", &"<redacted>")
             .field("tenant_id", &self.tenant_id)
             .field("ping_timeout", &self.ping_timeout)
+            .field("panel_dir", &self.panel_dir)
             .finish()
     }
 }
@@ -81,6 +86,7 @@ impl Config {
             admin_password: admin_password.into(),
             tenant_id,
             ping_timeout: DEFAULT_PING_TIMEOUT,
+            panel_dir: PathBuf::from("panel/dist"),
         }
     }
 
@@ -90,6 +96,18 @@ impl Config {
         self
     }
 
+    /// Overrides the built panel directory served statically (SPA fallback to
+    /// `index.html`).
+    pub fn with_panel_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.panel_dir = dir.into();
+        self
+    }
+
+    /// Directory containing the built panel (`index.html` + assets).
+    pub fn panel_dir(&self) -> &std::path::Path {
+        &self.panel_dir
+    }
+
     /// Loads `ADMIN_PASSWORD` from the environment for the personal tenant.
     pub fn from_env() -> Result<Self, Error> {
         let password = std::env::var("ADMIN_PASSWORD")
@@ -97,7 +115,14 @@ impl Config {
         if password.is_empty() {
             return Err(Error::Config("ADMIN_PASSWORD is empty"));
         }
-        Ok(Self::new(password, PERSONAL_TENANT))
+        let mut config = Self::new(password, PERSONAL_TENANT);
+        if let Ok(dir) = std::env::var("PANEL_DIR") {
+            let trimmed = dir.trim();
+            if !trimmed.is_empty() {
+                config = config.with_panel_dir(trimmed);
+            }
+        }
+        Ok(config)
     }
 
     /// Single-user password expected in `Authorization: Bearer`.
@@ -127,6 +152,7 @@ pub struct AppState {
     pii: Option<Arc<dyn PiiVault>>,
     controls: ControlRegistry,
     idempotency: Mutex<HashMap<(Uuid, String), (u16, serde_json::Value)>>,
+    sessions: panel_auth::PanelAuth,
 }
 
 impl AppState {
@@ -150,6 +176,7 @@ impl AppState {
             pii: None,
             controls: ControlRegistry::new(),
             idempotency: Mutex::new(HashMap::new()),
+            sessions: panel_auth::PanelAuth::new(),
         })
     }
 
@@ -166,6 +193,16 @@ impl AppState {
     /// Registry of live call control channels used by the action endpoints.
     pub fn controls(&self) -> &ControlRegistry {
         &self.controls
+    }
+
+    /// Panel session cookie store + login failure limiter (T-060).
+    pub(crate) fn sessions(&self) -> &panel_auth::PanelAuth {
+        &self.sessions
+    }
+
+    /// Directory served statically for the panel SPA.
+    pub fn panel_dir(&self) -> &std::path::Path {
+        self.config.panel_dir()
     }
 
     pub(crate) fn cached_action(
@@ -228,9 +265,15 @@ pub fn router(state: Arc<AppState>) -> Router {
             state.clone(),
             auth::require_auth,
         ));
+    let index = state.panel_dir().join("index.html");
+    let panel_dir = state.panel_dir().to_path_buf();
     Router::new()
+        .route("/auth/login", post(panel_auth::login))
+        .route("/auth/logout", post(panel_auth::logout))
+        .route("/auth/session", get(panel_auth::status))
         .route("/calls/{call_id}/export", get(export::export_call))
         .merge(protected)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .fallback_service(ServeDir::new(panel_dir).fallback(ServeFile::new(index)))
         .with_state(state)
 }
