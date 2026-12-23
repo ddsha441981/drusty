@@ -3,8 +3,10 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { ProvidersPage } from '../pages/ProvidersPage';
 import { AuthProvider } from '../auth';
 import { installFetch, installWebSocket, latestSocket, sampleLiveCall } from './helpers';
+import { installProvidersFake } from './providersFake';
 
 // jsdom has no layout/paint, so axe's color-contrast rule cannot evaluate;
 // contrast is checked manually against the palette in styles.css (>= 4.5:1).
@@ -79,6 +81,14 @@ describe('axe baseline', () => {
       }),
     );
     expect(await screen.findByText('Hello there')).toBeInTheDocument();
+    expect(await criticalViolations(container)).toEqual([]);
+  });
+
+  it('providers page with providers, routes and key health has zero critical violations', async () => {
+    installProvidersFake();
+    const { container } = render(<ProvidersPage />);
+    await screen.findByRole('heading', { name: 'openrouter', level: 3 });
+    await screen.findByRole('table', { name: 'Key health' });
     expect(await criticalViolations(container)).toEqual([]);
   });
 

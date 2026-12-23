@@ -33,6 +33,15 @@ export function installFetch(options: Partial<FakeServer> = {}): FakeServer {
         server.authenticated = false;
         return new Response(null, { status: 204 });
       }
+      if (url === '/providers' && method === 'GET') {
+        return json({ providers: [] }, 200);
+      }
+      if (url === '/keys/health' && method === 'GET') {
+        return json({ keys: [] }, 200);
+      }
+      if (url === '/routes' && method === 'GET') {
+        return json({ routes: [] }, 200);
+      }
       return new Response('not found', { status: 404 });
     },
   );

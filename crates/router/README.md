@@ -18,6 +18,13 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
   fail closed).
 - `KeyStore` (tenant-scoped CRUD over `keys`): `create`, `get`, `list`,
   `reveal`, `set_enabled`, `delete`. Every query binds `tenant_id`.
+- Per-key health (T-062, migration `0009_key_health`): `keys.request_count` /
+  `keys.error_count` counters; `KeyStore::health` returns `KeyHealth`
+  (`MaskedKey` flattened + `requests`, `errors`, `cooldown_until` RFC 3339
+  text); `record_request` increments successes and clears any cooldown;
+  `record_error(…, cooldown_secs)` increments errors and optionally sets
+  `cooldown_until = now() + cooldown_secs`. The summary job records outcomes
+  per provider call (60 s cooldown on `RateLimited`).
 - `MaskedKey` — the only browser/API-facing view: `id`, `tenant_id`,
   `provider_id`, `label`, `masked` (`****last4`, `mask_secret`), `enabled`.
   Never contains ciphertext or plaintext.

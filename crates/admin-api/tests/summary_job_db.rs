@@ -510,6 +510,17 @@ async fn summary_job_e2e_outbox_event_stores_summary_history_and_usage(
         "failed summary must not push a digest"
     );
 
+    // T-062: per-key health counters track successes and failed attempts.
+    let store = KeyStore::new(pool.clone(), MasterKey::from_base64(MASTER_B64)?);
+    let health = store.health(tenant).await?;
+    assert_eq!(health.len(), 1);
+    if let Some(entry) = health.first() {
+        assert_eq!(entry.key.masked, "****1234");
+        assert_eq!(entry.requests, 2);
+        assert_eq!(entry.errors, 1 + i64::from(MAX_ATTEMPTS));
+        assert!(entry.cooldown_until.is_none());
+    }
+
     cleanup(&pool, tenant).await?;
     Ok(())
 }

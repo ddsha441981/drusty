@@ -288,6 +288,7 @@ async fn complete_summary(
                     event = "summary_provider_failed",
                     "provider open failed; trying next candidate"
                 );
+                record_key_error(state, tenant, key_id, &err).await;
                 last_error = Some(err);
                 continue;
             }
@@ -314,9 +315,11 @@ async fn complete_summary(
                 event = "summary_stream_failed",
                 "provider stream failed; trying next candidate"
             );
+            record_key_error(state, tenant, key_id, &err).await;
             last_error = Some(err);
             continue;
         }
+        record_key_success(state, tenant, key_id).await;
         let latency_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
         let input_tokens = estimate_tokens(messages);
         meter
@@ -346,6 +349,34 @@ async fn complete_summary(
     Err(JobError::Provider(
         last_error.unwrap_or(ports::BrainError::ServerError),
     ))
+}
+
+/// Rate-limited keys are parked for this long before being tried again.
+const RATE_LIMIT_COOLDOWN_SECS: i64 = 60;
+
+async fn record_key_success(state: &AppState, tenant: Uuid, key_id: Option<Uuid>) {
+    let Some(key_id) = key_id else {
+        return;
+    };
+    if let Err(err) = state.keys().record_request(tenant, key_id).await {
+        tracing::warn!(key_id = %key_id, error = %err, event = "summary_key_health_failed");
+    }
+}
+
+async fn record_key_error(
+    state: &AppState,
+    tenant: Uuid,
+    key_id: Option<Uuid>,
+    error: &ports::BrainError,
+) {
+    let Some(key_id) = key_id else {
+        return;
+    };
+    let cooldown =
+        matches!(error, ports::BrainError::RateLimited).then_some(RATE_LIMIT_COOLDOWN_SECS);
+    if let Err(err) = state.keys().record_error(tenant, key_id, cooldown).await {
+        tracing::warn!(key_id = %key_id, error = %err, event = "summary_key_health_failed");
+    }
 }
 
 fn pick_key(keys: &[MaskedKey], provider_id: Uuid) -> Option<&MaskedKey> {

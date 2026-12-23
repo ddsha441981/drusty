@@ -41,6 +41,24 @@ malformed ones; socket closes reconnect with 1 s → 2 s → 4 s → 5 s backoff
 a fresh `snapshot` resyncs state. Dev server proxies `/live` (WebSocket
 included) to `admin-api`.
 
+## Providers page (`/providers`, T-062)
+
+Loads `GET /providers`, `/keys/health` and `/routes` together. Provider cards
+show status/enabled chips, base URL/kind/priority/weight, masked keys
+(`****last4` only — the API never returns plaintext or ciphertext) with an
+Add provider form, per-card Edit form, Rotate key form (password input,
+`autocomplete="off"`, cleared after submit), Disable/Enable and Test
+connection (T-022 ping with inline `role="status"` result). Route priority is
+a per-task list with HTML5 drag-drop plus Move up / Move down buttons
+(keyboard path, 48 px targets) that `PUT /routes/{task}/order` and announce
+the saved order. The Key health table lists requests/errors/cooldown-until per
+masked key in a horizontal scroll container. Client-side validation mirrors
+the admin-api bounds; errors are tied to inputs via `aria-describedby` and
+`aria-invalid`. Tests (`src/test/ProvidersPage.test.tsx`) drive CRUD, ping,
+reorder (buttons + drag-drop), validation and a DOM/response audit proving
+no submitted secret ever appears in the DOM or in any response body; the
+Providers page is also in the axe baseline.
+
 ## Accessibility
 
 - Semantic landmarks (`header`, `nav[aria-label]`, `main`), skip link, ordered
@@ -52,6 +70,9 @@ included) to `admin-api`.
 - Live page landmarks/headings, labelled transcript region, 48 px action
   targets, status/alert feedback regions, keyboard-reachable call picker and
   actions, live status contrast (`#065f46` on `#ecfdf5` ≈ 8.0:1).
+- Providers page: labelled forms with `aria-describedby` errors, role=status
+  ping results, text (not color-only) status chips, masked key `aria-label`
+  context, scroll-wrapped table, keyboard reorder buttons alongside drag-drop.
 - axe baseline in `src/test/axe.test.tsx` (jsdom; color-contrast disabled because
-  jsdom has no layout): login page, auth shell, login error state, and live
-  page with an active call — zero critical violations.
+  jsdom has no layout): login page, auth shell, login error state, live page
+  with an active call, and Providers page — zero critical violations.

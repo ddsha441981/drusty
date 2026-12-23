@@ -111,6 +111,21 @@ pub struct MaskedKey {
     pub enabled: bool,
 }
 
+/// Browser-safe per-key health view: masked key metadata plus usage counters
+/// and the rate-limit cooldown deadline (RFC 3339 text, if recorded).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KeyHealth {
+    /// Masked key metadata (`****last4` only).
+    #[serde(flatten)]
+    pub key: MaskedKey,
+    /// Successful provider calls made with this key.
+    pub requests: i64,
+    /// Failed provider calls attributed to this key.
+    pub errors: i64,
+    /// Cooldown deadline after a rate limit, if recorded.
+    pub cooldown_until: Option<String>,
+}
+
 /// Masks a secret to `****last4` (or `****` when too short to reveal any).
 pub fn mask_secret(secret: &str) -> String {
     let count = secret.chars().count();
@@ -261,6 +276,65 @@ impl KeyStore {
         .await?
         .ok_or(Error::NotFound)?;
         row_to_masked(&self.master, &row)
+    }
+
+    /// Lists a tenant's keys with request/error counters and cooldown state.
+    pub async fn health(&self, tenant_id: Uuid) -> Result<Vec<KeyHealth>, Error> {
+        let rows = sqlx::query(
+            "SELECT id, tenant_id, provider_id, label, enabled, key_enc, \
+                    request_count, error_count, cooldown_until::text AS cooldown_text \
+             FROM keys WHERE tenant_id = $1 ORDER BY label, id",
+        )
+        .bind(tenant_id)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let key = row_to_masked(&self.master, row)?;
+            let requests = i64::from(row.try_get::<i32, _>("request_count")?);
+            let errors = i64::from(row.try_get::<i32, _>("error_count")?);
+            out.push(KeyHealth {
+                key,
+                requests,
+                errors,
+                cooldown_until: row.try_get("cooldown_text")?,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Counts one successful provider call on a key and clears any cooldown.
+    pub async fn record_request(&self, tenant_id: Uuid, id: Uuid) -> Result<(), Error> {
+        sqlx::query(
+            "UPDATE keys SET request_count = request_count + 1, cooldown_until = NULL \
+             WHERE id = $1 AND tenant_id = $2",
+        )
+        .bind(id)
+        .bind(tenant_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Counts one failed provider call; `cooldown_secs` starts a cooldown.
+    pub async fn record_error(
+        &self,
+        tenant_id: Uuid,
+        id: Uuid,
+        cooldown_secs: Option<i64>,
+    ) -> Result<(), Error> {
+        sqlx::query(
+            "UPDATE keys SET error_count = error_count + 1, \
+                    cooldown_until = CASE WHEN $3::bigint IS NULL THEN cooldown_until \
+                                          ELSE now() + ($3 * interval '1 second') END \
+             WHERE id = $1 AND tenant_id = $2",
+        )
+        .bind(id)
+        .bind(tenant_id)
+        .bind(cooldown_secs)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     /// Deletes a key; returns whether a row was removed.
