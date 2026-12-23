@@ -327,7 +327,8 @@ async fn static_panel_serves_index_assets_and_deep_links() -> Result<(), Box<dyn
     assert!(String::from_utf8_lossy(&reply.body).contains("panel"));
 
     // Deep client-side route falls back to index.html for SPA routing.
-    let reply = send(&app, Method::GET, "/calls/abc-123", None, None, None).await?;
+    // (/calls/{id} is now an API route, so pick a path no route pattern matches.)
+    let reply = send(&app, Method::GET, "/settings/deep-link", None, None, None).await?;
     assert_eq!(reply.status, StatusCode::OK);
     assert!(String::from_utf8_lossy(&reply.body).contains("shell-index"));
 

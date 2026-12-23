@@ -1,11 +1,11 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { CallsPage } from './pages/CallsPage';
 import { LivePage } from './pages/LivePage';
 import { LoginPage } from './pages/LoginPage';
 import { ModesPage } from './pages/ModesPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { OverviewPage } from './pages/OverviewPage';
-import { PlaceholderPage } from './pages/PlaceholderPage';
 import { ProvidersPage } from './pages/ProvidersPage';
 import { useAuth } from './auth';
 
@@ -30,15 +30,7 @@ export function App(): React.JSX.Element {
         <Route element={<Layout onLogout={() => setAuthenticated(false)} />}>
           <Route index element={<OverviewPage />} />
           <Route path="live" element={<LivePage />} />
-          <Route
-            path="calls"
-            element={
-              <PlaceholderPage
-                title="Calls"
-                description="Call history, transcripts, and live call actions."
-              />
-            }
-          />
+          <Route path="calls" element={<CallsPage />} />
           <Route path="providers" element={<ProvidersPage />} />
           <Route path="modes" element={<ModesPage />} />
           <Route path="*" element={<NotFoundPage />} />

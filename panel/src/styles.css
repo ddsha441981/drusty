@@ -680,3 +680,139 @@ th {
 .mode-version code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+
+.call-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.call-filters .field {
+  min-width: 9rem;
+}
+
+.call-filter-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.call-search {
+  margin-top: 1rem;
+}
+
+.call-search-form {
+  display: flex;
+  align-items: end;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.call-search-form .field {
+  flex: 1 1 16rem;
+}
+
+.calls-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 1rem;
+  margin-top: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .calls-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.pager-summary {
+  margin: 0;
+  color: var(--muted);
+}
+
+.empty-state {
+  color: var(--muted);
+}
+
+.call-meta {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.call-meta dt {
+  color: var(--muted);
+}
+
+.call-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.transcript-list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  max-height: 20rem;
+  overflow-y: auto;
+  background: var(--bg);
+}
+
+.transcript-line {
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.transcript-line:last-child {
+  border-bottom: none;
+}
+
+.transcript-meta {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.transcript-role {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.transcript-text {
+  margin: 0.15rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.hit-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.hit-row {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+}
+
+.hit-meta {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}

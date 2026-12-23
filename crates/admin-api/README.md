@@ -89,6 +89,34 @@ All behind the same auth middleware; rows are tenant-scoped:
   call, voice/policy/persona edits, validation matrix, disable removes the
   mode from the snapshot while list keeps it, re-enable restores it).
 
+## Calls history, detail & search (T-064)
+
+All behind the same auth middleware; rows are tenant-scoped:
+
+| Method | Path | Query | Result |
+|---|---|---|---|
+| GET | `/calls` | `mode?, feedback? (up\|down\|none), from?, to? (YYYY-MM-DD), limit? (default 20, max 100), offset?` | `{ calls: [CallListItem], total, limit, offset }` newest first |
+| GET | `/calls/search` | `q` (required, ≤128 chars, no raw phone digits), `limit?` (default 20) | `{ query, hits: [TranscriptHit] }` full-text search over `transcripts.text_masked` |
+| GET | `/calls/{call_id}` | — | flattened `CallRecord` + `feedback: { rating, prompt_version, updated_at } \| null` + `transcript: [TranscriptLine]` (chronological, `text_masked` only) |
+
+- `CallListItem` is `CallRecord` plus the latest `call_feedback` rating
+  (`null` when unrated); `reason` is the nullable owner-facing call reason on
+  `CallRecord` (memory T-064 column pass-through).
+- Filters compose with AND: `feedback=none` means "no `call_feedback` row",
+  `from`/`to` are inclusive calendar days UTC (`started_at >= from::date` and
+  `started_at < to::date + 1 day`). Unknown date shape, bad mode slug or bad
+  feedback value → 400.
+- Search reuses `memory::search_transcripts` (`plainto_tsquery('simple', q)`
+  over the GIN-indexed `text_masked`); `MemoryError::InvalidSearchQuery` → 400
+  "query must be at most 128 characters", `RawNumberRejected` → 400 "query
+  must not contain a phone number", empty `q` → 400 "query is required".
+- Transcript text is never read from `transcripts.text`; only the scrubbed
+  `text_masked` column leaves the API (G8).
+- Tests: `tests/calls_api_db.rs` (auth 401s, flattened list + ordering + total,
+  pagination, mode/feedback/date filter matrix, 400 invalid filters, detail
+  fields + masked transcript + empty transcript, 404 unknown call, search hit
+  /miss/empty/raw-number rejection).
+
 ## Owner export (T-037)
 
 `GET /calls/{call_id}/export` is outside the global auth middleware so an
