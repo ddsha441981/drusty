@@ -6,6 +6,7 @@ pub mod fallback;
 pub mod health;
 pub mod media;
 pub mod mulaw;
+pub mod swap;
 pub mod telemetry;
 #[cfg(test)]
 mod test_log;
