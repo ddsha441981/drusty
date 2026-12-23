@@ -4,13 +4,14 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
 class AuthApiTest {
     private lateinit var server: MockWebServer
@@ -79,15 +80,39 @@ class AuthApiTest {
     @Test
     fun loginRetriesOnceOnConnectionFailure() =
         runTest {
-            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+            val failFirst = AtomicBoolean(true)
+            val flakyClient =
+                OkHttpClient
+                    .Builder()
+                    .retryOnConnectionFailure(false)
+                    .addInterceptor { chain ->
+                        if (failFirst.getAndSet(false)) throw IOException("simulated connection reset")
+                        chain.proceed(chain.request())
+                    }.build()
+            val flakyApi = AuthApi(flakyClient)
             server.enqueue(
                 MockResponse()
                     .setResponseCode(200)
                     .setHeader("Set-Cookie", "$SESSION_COOKIE=retry-ok; Path=/")
                     .setBody("""{"ok":true}"""),
             )
-            val result = api.login(baseUrl(), "secret")
+            val result = flakyApi.login(baseUrl(), "secret")
             assertEquals(AuthResult.Success("retry-ok"), result)
+            assertEquals(1, server.requestCount)
+        }
+
+    @Test
+    fun loginReturnsNetworkErrorAfterBothAttemptsFail() =
+        runTest {
+            val downClient =
+                OkHttpClient
+                    .Builder()
+                    .retryOnConnectionFailure(false)
+                    .addInterceptor { throw IOException("network down") }
+                    .build()
+            val result = AuthApi(downClient).login(baseUrl(), "secret")
+            assertEquals(AuthResult.Failure(AuthError.Network), result)
+            assertEquals(0, server.requestCount)
         }
 
     @Test
