@@ -89,3 +89,38 @@ guard.
 - Dev drill: `scripts/drill-t015-fallback.sh` forces an inbound 500
   (`GATEWAY_PUBLIC_URL=http://…`), checks the fallback TwiML, the signed
   voicemail action and the log events end to end.
+
+## Mid-call failover swap engine (T-023)
+
+`src/swap.rs` — provider-agnostic session state machine for seamless provider
+swaps (ADR-010):
+
+- Canonical history: `Msg { speaker: Speaker::{Caller, Agent}, text }` in
+  `History`; consecutive agent text merges into one assistant turn across
+  swaps (`push_caller`, `push_agent`). `Engine::history` exposes it.
+- Sentence boundary: `is_sentence_end` (terminal `.?!…।` + optional closing
+  quote/bracket) and streaming `SentenceBuffer` — completed sentences are
+  emitted as `Event::Sentence` and committed to history immediately; the
+  unfinished tail stays buffered (punctuation heuristic, latency-budget
+  §Pipelining rule 2).
+- `Trigger::request` asks for a proactive swap (T-044 mode switch); the engine
+  honors it only when the buffer is at a boundary and otherwise finishes the
+  in-flight sentence on the old stream first.
+- Stream error (`StreamDropped`, …) is urgent: the buffered partial sentence is
+  discarded (never spoken/committed), `Event::Dropped` is emitted, and the
+  engine swaps immediately.
+- Every swap queues `Event::Filler` (gateway `Config::filler`, default
+  `ek second…`) to the TTS queue before new-provider text, then opens the
+  replacement through `ProviderSource::open(Replay { history, instruction })`
+  — history mapped Caller→User / Agent→Assistant after a leading System
+  `DEFAULT_CONTINUE_INSTRUCTION` ("do not repeat … continue naturally").
+- Swap budget: `Engine::with_max_swaps` (default 2); exhausted returns
+  `swap::Error::Exhausted` so the session can fall back to message-taking.
+- `Engine::respond` returns `Transcript { events, swaps, reply }` — the ordered
+  TTS-queue/transcript fixture (`Sentence` / `Dropped` / `Filler` / `Swap`).
+- Tests: unit tests for splitter shapes (quotes, Devanagari danda), boundary
+  invariant, history merge, replay mapping, boundary-only proactive swap and
+  clean-end flush; `tests/swap_chaos.rs`: mid-call drop → sentence, dropped,
+  filler, swap, coherent continuation (replay contains history + instruction
+  and never the discarded partial), two-drop budget with merged history, and
+  budget exhaustion.
