@@ -43,3 +43,18 @@ attached PII vault resolves `CALLER-n` aliases for the owner (`masked: false`).
 `pii_guard::Vault` from `MASTER_KEY` when present, otherwise export stays
 masked-only. Unknown call → 404; errors → 500 without details. Tests:
 `tests/export_db.rs`.
+
+## Call action endpoints (T-048)
+
+Authenticated (bearer middleware) `POST` routes steering a live call:
+
+| Method | Path | Headers | Result |
+|---|---|---|---|
+| POST | `/calls/{call_id}/accept` | optional `Idempotency-Key` (1..=128 visible ASCII) | 200 `{ action, status, state, events }` |
+| POST | `/calls/{call_id}/take-message` | optional `Idempotency-Key` | 200 same shape |
+| POST | `/calls/{call_id}/decline` | optional `Idempotency-Key` | 200 same shape |
+
+- Errors: 401 missing/wrong bearer; 400 `invalid idempotency key`; 404 `call not found`; 409 `invalid state` (with `state`, `action`) or `call not live`; 504 `action timeout`. Responses carry no PII.
+- Actions are dispatched via `policy::ControlRegistry` to the live session's `ControlChannel` (bounded, 16) which the session runs inside its `tokio::select!` loop. Guards/idempotency: Accept from Conversing → Transferring + `transfer_requested`; double-accept → `duplicate`; take-message → TakingMessage; decline → Ended + `call_ended`.
+- Idempotent replays: repeating a request with the same `Idempotency-Key` returns the cached status+body for that call (in-memory per process).
+- Tests: `tests/actions_db.rs` (gated on `DATABASE_URL`) covers the HTTP status matrix with a mock session loop.

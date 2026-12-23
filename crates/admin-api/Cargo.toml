@@ -14,6 +14,7 @@ workspace = true
 axum = "0.8"
 memory = { version = "0.1", path = "../memory" }
 pii-guard = { version = "0.1", path = "../pii-guard" }
+policy = { version = "0.1", path = "../policy" }
 ports = { version = "0.1", path = "../ports" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 router = { version = "0.1", path = "../router" }
@@ -27,4 +28,5 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
+domain-core = { version = "0.1", path = "../domain-core" }
 tower = { version = "0.5", features = ["util"] }

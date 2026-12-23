@@ -4,11 +4,16 @@
 //! a vault alias, and the action layer resolves it after the ADR-007 policy
 //! gate. See [`tools`].
 
+pub mod actions;
 pub mod events;
 pub mod guard;
 pub mod modes;
 pub mod tools;
 
+pub use actions::{
+    event_name, state_name, ActionResult, ActionStatus, CallAction, ControlChannel, ControlError,
+    ControlRegistry, ControlSender, ControlledSession, ACTION_TIMEOUT, CONTROL_CAPACITY,
+};
 pub use events::{
     build_notification, run_outbox_consumer, CallContext, CallEvent, CallEventKind, EventBus,
     EventError, NotificationDispatcher, Outbox, OutboxEvent, EVENT_CHANNEL_CAPACITY,
