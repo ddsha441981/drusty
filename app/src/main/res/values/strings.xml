@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Drusty</string>
+    <string name="login_title">Connect to your server</string>
+    <string name="login_subtitle">Open this app on the same Tailscale network as your drusty server.</string>
+    <string name="server_url_label">Server URL</string>
+    <string name="server_url_placeholder">http://100.x.y.z:8081</string>
+    <string name="password_label">Admin password</string>
+    <string name="login_button">Log in</string>
+    <string name="login_loading">Logging in…</string>
+    <string name="session_checking">Checking saved session…</string>
+    <string name="home_title">Connected</string>
+    <string name="home_server_label">Server</string>
+    <string name="home_unknown_server">Unknown server</string>
+    <string name="logout_button">Log out</string>
+    <string name="error_blank_url">Enter the server URL.</string>
+    <string name="error_blank_password">Enter the admin password.</string>
+    <string name="error_invalid_url">That doesn\'t look like a valid server URL.</string>
+    <string name="error_invalid_credentials">Wrong password. Check ADMIN_PASSWORD on the server.</string>
+    <string name="error_rate_limited">Too many attempts. Try again in %1$d s.</string>
+    <string name="error_rate_limited_unknown">Too many attempts. Wait a minute and try again.</string>
+    <string name="error_network">Could not reach the server. Check Tailscale and the URL.</string>
+    <string name="error_server">Server rejected the login (HTTP %1$d).</string>
+    <string name="error_missing_session">Server did not return a session cookie.</string>
+</resources>
