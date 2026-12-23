@@ -9,10 +9,13 @@ use std::time::Duration;
 use gateway::echo;
 use gateway::fallback;
 use gateway::health;
+use gateway::identity::{ContactLabels, MemoryLabels, PgLabels};
 use gateway::media;
 use gateway::telemetry;
 use gateway::webhook::{self, InboundState, DEFAULT_OWNER_APP_IDENTITY};
+use pii_guard::{MasterKey, PiiVault, Vault};
 use ports::telephony::AppIdentity;
+use sqlx::PgPool;
 
 #[tokio::main]
 async fn main() {
@@ -38,6 +41,7 @@ async fn main() {
         .unwrap_or_else(|| DEFAULT_OWNER_APP_IDENTITY.to_owned());
     let auth_token = twilio_config.auth_token().to_owned();
     let account_sid = twilio_config.account_sid().to_owned();
+    let (pii, labels) = build_identity().await;
     let state = InboundState {
         telephony: Arc::new(twilio::Client::new(twilio_config)),
         auth_token,
@@ -45,6 +49,8 @@ async fn main() {
         public_url,
         owner_number,
         owner_app_identity: AppIdentity::new(owner_app_identity),
+        pii,
+        labels,
     };
     tracing::info!(
         guard = state.owner_number.is_some(),
@@ -87,4 +93,32 @@ async fn main() {
         tracing::error!(%err, "server error");
         std::process::exit(1);
     }
+}
+
+/// Wires caller tokenization (T-034) when `DATABASE_URL` + `MASTER_KEY` are
+/// available; otherwise runs in fail-safe unknown-caller mode.
+async fn build_identity() -> (Option<Arc<dyn PiiVault>>, Arc<dyn ContactLabels>) {
+    let (Ok(database_url), Ok(master_b64)) =
+        (std::env::var("DATABASE_URL"), std::env::var("MASTER_KEY"))
+    else {
+        tracing::warn!("DATABASE_URL or MASTER_KEY unset; caller tokenization disabled");
+        return (None, Arc::new(MemoryLabels::new()));
+    };
+    let master = match MasterKey::from_base64(&master_b64) {
+        Ok(master) => master,
+        Err(err) => {
+            tracing::warn!(%err, "MASTER_KEY invalid; caller tokenization disabled");
+            return (None, Arc::new(MemoryLabels::new()));
+        }
+    };
+    let pool = match PgPool::connect(&database_url).await {
+        Ok(pool) => pool,
+        Err(err) => {
+            tracing::warn!(%err, "database connect failed; caller tokenization disabled");
+            return (None, Arc::new(MemoryLabels::new()));
+        }
+    };
+    let labels: Arc<dyn ContactLabels> = Arc::new(PgLabels::new(pool.clone()));
+    let vault: Arc<dyn PiiVault> = Arc::new(Vault::new(pool, master));
+    (Some(vault), labels)
 }

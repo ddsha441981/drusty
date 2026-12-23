@@ -197,6 +197,11 @@ mod tests {
             stream_sid: "MZ123".to_owned(),
             tenant: "personal".to_owned(),
             session: "sess-1".to_owned(),
+            caller: crate::identity::CallerContext {
+                alias: ports::pii_vault::CallerAlias::new("CALLER-42"),
+                label: None,
+                masked: "91xxxxxx3210".to_owned(),
+            },
         }
     }
 

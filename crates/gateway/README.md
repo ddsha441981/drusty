@@ -124,3 +124,32 @@ swaps (ADR-010):
   filler, swap, coherent continuation (replay contains history + instruction
   and never the discarded partial), two-drop budget with merged history, and
   budget exhaustion.
+
+## Inbound caller tokenization (T-034)
+
+`src/identity.rs` — callers are tokenized once at call start, before anything
+else sees them (ADR-015):
+
+- The signed webhook resolves `From` via `identity::resolve_caller`:
+  `PiiVault::tokenize` → `CALLER-n`, label from `contact_labels`
+  (`ContactLabels::label_for`, `PgLabels` in prod), masked form
+  (`masked_number`: first 2 + x-fill + last 4 → `98xxxx3210`). The result is
+  `CallerContext { alias, label: Option<Label>, masked }` — no raw-number
+  field, safe `Debug` dump.
+- The TwiML `<Stream>` custom parameters carry `alias`, `masked`, optional
+  `label` (plus `tenant`, `session`); the WS `start` frame rebuilds
+  `SessionContext::caller` with `SessionContext::bootstrap` (missing `alias`
+  or `masked` rejects the stream). Raw digits never reach the media stream,
+  session app or logs.
+- Loop guard (ADR-003): the owner caller is tokenized too; the `loop_guard`
+  log event carries the alias instead of the raw owner number. The dial
+  response is unchanged.
+- Fail-safe (ADR-010): missing `From`, invalid number, vault not configured,
+  or tokenize/label lookup failures fall back to `CALLER-0` + locally masked
+  digits + no label; errors are logged without raw digits.
+- `main` wires `Vault` + `PgLabels` when `DATABASE_URL` + `MASTER_KEY` are
+  set; otherwise runs with tokenization disabled (unknown-caller fallback).
+- Tests: unit tests in `identity.rs` (masking, tokenize+label, idempotent
+  alias, fallbacks, no-raw dump); webhook tests (alias/label/masked params,
+  raw absent, owner loop-guard alias); media bootstrap tests; DB integration
+  `tests/identity_db.rs` (Vault + `contact_labels` label resolution).

@@ -4,6 +4,7 @@ pub mod config;
 pub mod echo;
 pub mod fallback;
 pub mod health;
+pub mod identity;
 pub mod media;
 pub mod mulaw;
 pub mod swap;

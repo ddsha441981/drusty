@@ -14,7 +14,10 @@ use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::Router;
+use ports::pii_vault::PiiVault;
 use ports::telephony::{AppIdentity, CallSid, InboundParams, Telephony, TwiML};
+
+use crate::identity::{self, CallerContext, ContactLabels};
 
 /// Maximum accepted webhook body size (provider form posts are a few KB).
 pub(crate) const MAX_BODY_BYTES: usize = 64 * 1024;
@@ -44,6 +47,11 @@ pub struct InboundState {
     pub owner_number: Option<String>,
     /// Companion-app VoIP identity rung on the loop-guard path.
     pub owner_app_identity: AppIdentity,
+    /// PII vault for caller tokenization at call start; `None` falls back to
+    /// the unknown-caller alias (fail-safe).
+    pub pii: Option<Arc<dyn PiiVault>>,
+    /// Contact label lookup (`contact_labels`) by tenant + alias.
+    pub labels: Arc<dyn ContactLabels>,
 }
 
 /// Router exposing the inbound webhook route.
@@ -79,6 +87,17 @@ async fn inbound(
         _ => return reject("invalid_call_sid", StatusCode::BAD_REQUEST),
     };
 
+    // Tokenize the caller at call start (T-034; ADR-015): downstream only
+    // ever sees alias + label + masked, never the raw `From` number.
+    let tenant = identity::tenant_for(DEFAULT_TENANT);
+    let caller = identity::resolve_caller(
+        tenant,
+        params.get("From").map(String::as_str),
+        state.pii.as_deref(),
+        &*state.labels,
+    )
+    .await;
+
     // Loop guard (ADR-003): the owner calling their own number skips screening
     // entirely and is routed straight to the app VoIP leg — never a PSTN dial.
     if is_owner_caller(
@@ -87,6 +106,7 @@ async fn inbound(
     ) {
         tracing::info!(
             call_sid = %call_sid,
+            alias = %caller.alias,
             event = "loop_guard",
             "owner caller routed straight to app leg"
         );
@@ -110,7 +130,7 @@ async fn inbound(
     let inbound = InboundParams {
         call_sid: call_sid.clone(),
         stream_url,
-        stream_params: stream_params(),
+        stream_params: stream_params(&caller),
     };
 
     match state.telephony.inbound_twiml(&inbound).await {
@@ -196,14 +216,20 @@ pub(crate) fn is_valid_call_sid(raw: &str) -> bool {
         && raw.chars().all(|ch| ch.is_ascii_alphanumeric())
 }
 
-fn stream_params() -> BTreeMap<String, String> {
-    BTreeMap::from([
+fn stream_params(caller: &CallerContext) -> BTreeMap<String, String> {
+    let mut params = BTreeMap::from([
+        ("alias".to_owned(), caller.alias.as_str().to_owned()),
+        ("masked".to_owned(), caller.masked.clone()),
         (
             "session".to_owned(),
             uuid::Uuid::new_v4().simple().to_string(),
         ),
         ("tenant".to_owned(), DEFAULT_TENANT.to_owned()),
-    ])
+    ]);
+    if let Some(label) = &caller.label {
+        params.insert("label".to_owned(), label.as_str().to_owned());
+    }
+    params
 }
 
 #[cfg(test)]
@@ -238,6 +264,8 @@ mod tests {
             public_url: public_url.to_owned(),
             owner_number: owner_number.map(str::to_owned),
             owner_app_identity: AppIdentity::new("owner-app"),
+            pii: None,
+            labels: Arc::new(crate::identity::MemoryLabels::new()),
         })
     }
 
@@ -304,16 +332,29 @@ mod tests {
                 Some("text/xml; charset=utf-8")
             );
             let prefix = format!(
-                "<Response><Connect><Stream url=\"wss://gateway.test/gateway/media/{CALL_SID}\">\
-                 <Parameter name=\"session\" value=\""
+                "<Response><Connect><Stream url=\"wss://gateway.test/gateway/media/{CALL_SID}\">"
             );
+            assert!(body.starts_with(&prefix), "unexpected prefix: {body}");
+            assert!(
+                body.contains("<Parameter name=\"alias\" value=\"CALLER-0\"/>"),
+                "missing alias: {body}"
+            );
+            assert!(
+                body.contains("<Parameter name=\"masked\" value=\"91xxxxxx3210\"/>"),
+                "missing masked: {body}"
+            );
+            let session_prefix = "<Parameter name=\"session\" value=\"";
             let suffix =
                 "\"/><Parameter name=\"tenant\" value=\"personal\"/></Stream></Connect></Response>";
-            assert!(body.starts_with(&prefix), "unexpected prefix: {body}");
             assert!(body.ends_with(suffix), "unexpected suffix: {body}");
-            let session = &body[prefix.len()..body.len() - suffix.len()];
-            assert_eq!(session.len(), 32);
-            assert!(session.chars().all(|ch| ch.is_ascii_hexdigit()));
+            let start = body.find(session_prefix).map(|i| i + session_prefix.len());
+            assert!(start.is_some(), "missing session: {body}");
+            if let Some(start) = start {
+                let session = &body[start..body.len() - suffix.len()];
+                assert_eq!(session.len(), 32);
+                assert!(session.chars().all(|ch| ch.is_ascii_hexdigit()));
+            }
+            assert!(!body.contains("9876543210"), "raw number leaked: {body}");
         }
     }
 
@@ -493,6 +534,65 @@ mod tests {
         assert!(!is_owner_caller(None, Some("+919876543210")));
         assert!(!is_owner_caller(Some("+919876543210"), Some("")));
         assert!(!is_owner_caller(Some("+919876543210"), Some(" + ")));
+    }
+
+    #[tokio::test]
+    async fn inbound_webhook_tokenizes_caller_and_emits_alias_label_masked() {
+        capture_logs();
+        let vault = Arc::new(pii_guard::MemoryVault::new());
+        let labels = Arc::new(crate::identity::MemoryLabels::new());
+        let tenant = crate::identity::tenant_for(DEFAULT_TENANT);
+        labels.insert(
+            tenant,
+            &ports::pii_vault::CallerAlias::new("CALLER-1"),
+            "Bhai",
+        );
+        let Some(mut state) = state_with(PUBLIC_URL) else {
+            return;
+        };
+        state.pii = Some(vault);
+        state.labels = labels;
+        let result = post_with(state, &base_params(), Some(VALID_SIG)).await;
+        assert!(result.is_ok(), "post failed: {result:?}");
+        if let Ok((status, _, body)) = result {
+            assert_eq!(status, StatusCode::OK);
+            assert!(
+                body.contains("<Parameter name=\"alias\" value=\"CALLER-1\"/>"),
+                "missing alias: {body}"
+            );
+            assert!(
+                body.contains("<Parameter name=\"label\" value=\"Bhai\"/>"),
+                "missing label: {body}"
+            );
+            assert!(
+                body.contains("<Parameter name=\"masked\" value=\"91xxxxxx3210\"/>"),
+                "missing masked: {body}"
+            );
+            assert!(!body.contains("9876543210"), "raw number leaked: {body}");
+            assert!(!body.contains("+919876543210"), "raw number leaked: {body}");
+        }
+        let logs = captured_text();
+        assert!(!logs.contains("9876543210"), "raw number leaked: {logs}");
+    }
+
+    #[tokio::test]
+    async fn owner_loop_guard_uses_alias_and_never_raw_number() {
+        capture_logs();
+        let Some(mut state) = state_with_owner(PUBLIC_URL, Some("+919876543210")) else {
+            return;
+        };
+        state.pii = Some(Arc::new(pii_guard::MemoryVault::new()));
+        state.labels = Arc::new(crate::identity::MemoryLabels::new());
+        let result = post_with(state, &base_params(), Some(VALID_SIG)).await;
+        assert!(matches!(
+            &result,
+            Ok((StatusCode::OK, _, body))
+                if body == "<Response><Dial><Client>owner-app</Client></Dial></Response>"
+        ));
+        let logs = captured_text();
+        assert!(logs.contains("\"event\":\"loop_guard\""), "logs: {logs}");
+        assert!(logs.contains("CALLER-1"), "alias missing: {logs}");
+        assert!(!logs.contains("9876543210"), "raw number leaked: {logs}");
     }
 
     #[test]
