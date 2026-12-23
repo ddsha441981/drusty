@@ -49,3 +49,11 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
 - `ControlledSession` wraps `domain_core::CallSession` with action guards and idempotency flags: Accept promotes Conversing → Transferring (+`transfer_requested`) and is `Duplicate` when already accepted; TakeMessage promotes Conversing → TakingMessage and is `Duplicate` in TakingMessage; Decline ends the call (`call_ended`). Invalid states (Ended, Scheduling, Transferring for take-message, …) return `ControlError::InvalidState`.
 - `ControlChannel` / `ControlSender` / `ControlRegistry`: bounded `mpsc::channel(CONTROL_CAPACITY = 16)` of `ControlRequest { action, reply }`; `ControlChannel::serve(&mut ControlledSession)` slots into the session `tokio::select!` loop (returns `false` when closed); `ControlSender::send` waits up to `ACTION_TIMEOUT` (2 s) and returns `ControlError::{NotRegistered, Closed, Timeout, InvalidState}`. `ControlRegistry` maps `call_sid → ControlSender` (`register`, `sender`, `unregister`, `dispatch`).
 - Tests: `cargo test -p policy actions` (invalid-state guards, double-accept/duplicate, select! loop, closed sender).
+
+## Call-flow Direct toggle, USSD helper and notification copy (T-051)
+
+- `ToggleState { On, Off }` (`on`/`off`) — Direct ON = AI-first, Direct OFF = ring-me-first; `ToggleStore` hot-reload store on `tokio::watch` (`new`, `current`, `set`, `subscribe`, `next_toggle_change`). Changes broadcast in O(1) — well under the 1 s budget.
+- `RoutingBranch { AiFirst, ForwardedOnMissedOrBusy }` — resolves the inbound branch; Direct ON answers immediately (`*21*`), Direct OFF documents no-answer/busy forwarding (`*61*`/`*67*`) and notifies on forwarded arrival.
+- `ussd_actions(toggle, forwarding_number) -> Result<Vec<UssdAction>, UssdError>` — ordered helper stub for the app (T-073): always `##002#` cancel-all first, then `*21*<number>#` (ON) or `*61*<number>#` + `*67*<number>#` (OFF). Number = optional `+` + 6–15 ASCII digits.
+- Notification copy: `build_notification_for(event, toggle)` / `NotificationDispatcher::with_toggle` — ON keeps `Incoming call`; OFF uses `Missed call — AI answering` (greeting) and `Missed call — mode: {Mode}` (mode update); every payload carries `direct=on|off`. PII-safe as before.
+- Tests: `cargo test -p policy flow` and `cargo test -p policy events`.

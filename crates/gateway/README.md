@@ -173,3 +173,13 @@ else sees them (ADR-015):
   the raw number). DB failure logs `event = "consent_record_failed"` and the
   call still answers (fail-safe). `tests/consent_db.rs` covers greeting,
   row/alias, timestamp format, retry idempotency and schema constraints.
+
+## Call-flow Direct toggle branch (T-051)
+
+- `InboundState` carries `flow: Arc<policy::ToggleStore>` (default `On` =
+  AI-first). Each inbound webhook reads the current toggle after the loop
+  guard, resolves `policy::RoutingBranch` and logs
+  `event = "call_flow_branch"` with `direct=on|off` and
+  `branch=ai_first|forwarded_on_missed_or_busy` before answering with the
+  normal consent greeting. Hot flip is visible on the next request (< 1 s);
+  test `direct_toggle_flip_switches_inbound_branch_under_one_second`.

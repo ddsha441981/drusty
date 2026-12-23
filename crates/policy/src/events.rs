@@ -19,6 +19,7 @@ use thiserror::Error;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
+use crate::flow::{ToggleState, ToggleStore};
 use crate::modes::ModeKind;
 
 /// Maximum undelivered rows drained per poll.
@@ -329,8 +330,17 @@ pub async fn run_outbox_consumer(outbox: Outbox, bus: EventBus, interval: Durati
 /// `CallStarted` renders the greeting push (label · alias · masked, data
 /// `update=false`); `ModeDetected` renders the in-place update (same
 /// `call_sid` tag, title carries the mode hint, data `update=true`, `mode`).
-/// Other events produce no push in T-047.
+/// Other events produce no push in T-047. Uses Direct ON copy; see
+/// [`build_notification_for`] for the toggle-aware variant.
 pub fn build_notification(item: &OutboxEvent) -> Option<Notification> {
+    build_notification_for(item, ToggleState::On)
+}
+
+/// Toggle-aware push builder (T-051): Direct ON keeps the AI-first copy
+/// (`Incoming call`); Direct OFF uses the forwarded-arrival copy (`Missed
+/// call — AI answering` / `Missed call — mode: {Mode}`) and every payload
+/// carries `direct=on|off` so clients can label the source.
+pub fn build_notification_for(item: &OutboxEvent, toggle: ToggleState) -> Option<Notification> {
     let ctx = &item.event.context;
     let identity = match &ctx.label {
         Some(label) => format!("{label} · {} · {}", ctx.alias, ctx.masked),
@@ -343,15 +353,20 @@ pub fn build_notification(item: &OutboxEvent) -> Option<Notification> {
         data.insert("label".to_owned(), label.clone());
     }
     data.insert("masked".to_owned(), ctx.masked.clone());
+    data.insert("direct".to_owned(), toggle.as_str().to_owned());
 
     match &item.event.kind {
         CallEventKind::CallStarted => {
             data.insert("event".to_owned(), "call_greeting".to_owned());
             data.insert("update".to_owned(), "false".to_owned());
+            let title = match toggle {
+                ToggleState::On => "Incoming call",
+                ToggleState::Off => "Missed call — AI answering",
+            };
             Some(Notification {
                 tenant_id: item.tenant_id,
                 call_sid: ctx.call_sid.clone(),
-                title: "Incoming call".to_owned(),
+                title: title.to_owned(),
                 body: identity,
                 data,
             })
@@ -361,10 +376,14 @@ pub fn build_notification(item: &OutboxEvent) -> Option<Notification> {
             data.insert("event".to_owned(), "mode_detected".to_owned());
             data.insert("update".to_owned(), "true".to_owned());
             data.insert("mode".to_owned(), mode_hint.to_ascii_lowercase());
+            let prefix = match toggle {
+                ToggleState::On => "Incoming call",
+                ToggleState::Off => "Missed call",
+            };
             Some(Notification {
                 tenant_id: item.tenant_id,
                 call_sid: ctx.call_sid.clone(),
-                title: format!("Incoming call — mode: {mode_hint}"),
+                title: format!("{prefix} — mode: {mode_hint}"),
                 body: identity,
                 data,
             })
@@ -380,18 +399,36 @@ pub fn build_notification(item: &OutboxEvent) -> Option<Notification> {
 #[derive(Clone)]
 pub struct NotificationDispatcher {
     notify: Arc<dyn Notify>,
+    toggle: Option<Arc<ToggleStore>>,
 }
 
 impl NotificationDispatcher {
-    /// Wraps any `Notify` adapter (FCM client or fake).
+    /// Wraps any `Notify` adapter (FCM client or fake); copy defaults to
+    /// Direct ON until [`with_toggle`](Self::with_toggle) attaches a store.
     pub fn new(notify: Arc<dyn Notify>) -> Self {
-        Self { notify }
+        Self {
+            notify,
+            toggle: None,
+        }
+    }
+
+    /// Attaches a hot-reloadable Direct toggle so each push reads the current
+    /// copy branch at dispatch time (T-051).
+    pub fn with_toggle(notify: Arc<dyn Notify>, toggle: Arc<ToggleStore>) -> Self {
+        Self {
+            notify,
+            toggle: Some(toggle),
+        }
     }
 
     /// Sends the push for one event, if any; returns whether a push was sent.
     /// Logs `notify_sent` with `latency_ms` and the update flag (never PII).
     pub async fn dispatch(&self, item: &OutboxEvent) -> Result<bool, EventError> {
-        let Some(notification) = build_notification(item) else {
+        let toggle = self
+            .toggle
+            .as_ref()
+            .map_or(ToggleState::On, |store| store.current());
+        let Some(notification) = build_notification_for(item, toggle) else {
             return Ok(false);
         };
         let update = matches!(item.event.kind, CallEventKind::ModeDetected { .. });
@@ -678,6 +715,76 @@ mod tests {
                 only.data.get("event").map(String::as_str),
                 Some("mode_detected")
             );
+        }
+        handle.abort();
+    }
+
+    #[test]
+    fn direct_off_uses_forwarded_arrival_copy() {
+        let Some(greeting) = event(DomainEvent::CallStarted) else {
+            return;
+        };
+        let Some(notification) = build_notification_for(&greeting, ToggleState::Off) else {
+            return;
+        };
+        assert_eq!(notification.title, "Missed call — AI answering");
+        assert_eq!(notification.body, "Family · CALLER-4 · 97xxxx3435");
+        assert_eq!(
+            notification.data.get("direct").map(String::as_str),
+            Some("off")
+        );
+        assert_eq!(
+            notification.data.get("event").map(String::as_str),
+            Some("call_greeting")
+        );
+
+        let Some(update) = event(DomainEvent::ModeDetected(Mode::Interview)) else {
+            return;
+        };
+        let Some(notification) = build_notification_for(&update, ToggleState::Off) else {
+            return;
+        };
+        assert_eq!(notification.title, "Missed call — mode: Interview");
+        assert_eq!(
+            notification.data.get("direct").map(String::as_str),
+            Some("off")
+        );
+        let Some(on_update) = build_notification_for(&update, ToggleState::On) else {
+            return;
+        };
+        assert_eq!(on_update.title, "Incoming call — mode: Interview");
+        assert_eq!(on_update.data.get("direct").map(String::as_str), Some("on"));
+    }
+
+    #[tokio::test]
+    async fn dispatcher_reads_hot_reloaded_toggle_for_copy() {
+        let bus = EventBus::new(8);
+        let rx = bus.subscribe();
+        let fake = Arc::new(FakeFcm::new());
+        let toggle = Arc::new(ToggleStore::new(ToggleState::On));
+        let dispatcher = NotificationDispatcher::with_toggle(fake.clone(), toggle.clone());
+        let handle = tokio::spawn(dispatcher.run(rx));
+
+        if let Some(greeting) = event(DomainEvent::CallStarted) {
+            bus.publish(greeting);
+        }
+        let first = wait_for(&fake, 1, Duration::from_secs(1)).await;
+        assert!(first.is_some());
+
+        toggle.set(ToggleState::Off);
+        if let Some(greeting) = event(DomainEvent::CallStarted) {
+            bus.publish(greeting);
+        }
+        let second = wait_for(&fake, 2, Duration::from_secs(1)).await;
+        assert!(second.is_some());
+
+        let sent = fake.sent();
+        assert_eq!(sent.len(), 2);
+        if let [first, second] = sent.as_slice() {
+            assert_eq!(first.title, "Incoming call");
+            assert_eq!(first.data.get("direct").map(String::as_str), Some("on"));
+            assert_eq!(second.title, "Missed call — AI answering");
+            assert_eq!(second.data.get("direct").map(String::as_str), Some("off"));
         }
         handle.abort();
     }

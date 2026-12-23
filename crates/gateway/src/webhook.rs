@@ -56,6 +56,9 @@ pub struct InboundState {
     pub labels: Arc<dyn ContactLabels>,
     /// Hot-reloadable gateway configuration (greeting / consent line).
     pub config: Arc<crate::config::Store>,
+    /// Hot-reloadable Direct toggle (T-051; ADR-017) selecting the inbound
+    /// routing branch and owner notification copy.
+    pub flow: Arc<policy::ToggleStore>,
     /// Postgres pool for the `calls.consent_note` row; `None` logs only
     /// (fail-safe: a dead DB never produces a dead call).
     pub pool: Option<PgPool>,
@@ -129,6 +132,20 @@ async fn inbound(
             }
         };
     }
+
+    // Call-flow branch (T-051; ADR-017): Direct ON = AI-first (`*21*`);
+    // Direct OFF = ring-me-first, carrier forwards only missed/busy calls
+    // (`*61*`/`*67*`) and the forwarded arrival is still answered here with
+    // forwarded-arrival notification copy.
+    let toggle = state.flow.current();
+    let branch = policy::RoutingBranch::from(toggle);
+    tracing::info!(
+        call_sid = %call_sid,
+        direct = toggle.as_str(),
+        branch = branch.as_str(),
+        event = "call_flow_branch",
+        "inbound call flow branch resolved"
+    );
 
     let Some(stream_url) = stream_url(&state.public_url, &call_sid) else {
         return reject("invalid_public_url", StatusCode::INTERNAL_SERVER_ERROR);
@@ -296,6 +313,7 @@ mod tests {
             config: Arc::new(crate::config::Store::new(
                 crate::config::Config::code_defaults(),
             )),
+            flow: Arc::new(policy::ToggleStore::new(policy::ToggleState::On)),
             pool: None,
         })
     }
@@ -676,5 +694,47 @@ mod tests {
                 if body.contains("<Say language=\"hi-IN\">Namaste, ye call ek AI assistant dwara record ki ja rahi hai.")
                     && body.contains("</Say><Connect><Stream")
         ));
+    }
+
+    #[tokio::test]
+    async fn direct_toggle_flip_switches_inbound_branch_under_one_second() {
+        capture_logs();
+        let flow = Arc::new(policy::ToggleStore::new(policy::ToggleState::On));
+        let Some(mut state) = state_with_owner(PUBLIC_URL, None) else {
+            return;
+        };
+        state.flow = flow.clone();
+
+        let before = captured_text().len();
+        let first = post_with(state.clone(), &base_params(), Some(VALID_SIG)).await;
+        assert!(matches!(first, Ok((StatusCode::OK, _, _))));
+        let logs = captured_text();
+        let first_logs = &logs[before..];
+        assert!(
+            first_logs.contains("\"event\":\"call_flow_branch\""),
+            "logs: {first_logs}"
+        );
+        assert!(
+            first_logs.contains("\"branch\":\"ai_first\""),
+            "logs: {first_logs}"
+        );
+
+        let started = tokio::time::Instant::now();
+        flow.set(policy::ToggleState::Off);
+        let before_off = captured_text().len();
+        let second = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            post_with(state, &base_params(), Some(VALID_SIG)),
+        )
+        .await;
+        assert!(matches!(second, Ok(Ok((StatusCode::OK, _, _)))));
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        let logs = captured_text();
+        let off_logs = &logs[before_off..];
+        assert!(
+            off_logs.contains("\"branch\":\"forwarded_on_missed_or_busy\""),
+            "logs: {off_logs}"
+        );
+        assert!(off_logs.contains("\"direct\":\"off\""), "logs: {off_logs}");
     }
 }

@@ -127,6 +127,7 @@ mod tests {
             config: Arc::new(crate::config::Store::new(
                 crate::config::Config::code_defaults(),
             )),
+            flow: Arc::new(policy::ToggleStore::new(policy::ToggleState::On)),
             pool: None,
         })
     }
