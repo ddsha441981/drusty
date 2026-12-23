@@ -368,6 +368,7 @@ mod tests {
     fn sample_mode() -> ModeConfig {
         ModeConfig {
             name: "normal".to_owned(),
+            persona_name: "drusty".to_owned(),
             system_prompt: "You are drusty, the owner's AI call secretary.".to_owned(),
             voice: "hinglish-neutral".to_owned(),
             rate: 1.0,

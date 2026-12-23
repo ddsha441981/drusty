@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { LivePage } from './pages/LivePage';
 import { LoginPage } from './pages/LoginPage';
+import { ModesPage } from './pages/ModesPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
@@ -39,10 +40,7 @@ export function App(): React.JSX.Element {
             }
           />
           <Route path="providers" element={<ProvidersPage />} />
-          <Route
-            path="modes"
-            element={<PlaceholderPage title="Modes" description="Call modes and routing rules." />}
-          />
+          <Route path="modes" element={<ModesPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>

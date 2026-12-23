@@ -24,6 +24,8 @@ const MAX_NAME_CHARS: usize = 32;
 const MAX_PROMPT_CHARS: usize = 16_000;
 /// Maximum voice identifier length (characters).
 const MAX_VOICE_CHARS: usize = 128;
+/// Maximum persona name length (characters).
+const MAX_PERSONA_NAME_CHARS: usize = 64;
 /// Maximum context card length (characters).
 const MAX_CONTEXT_CARD_CHARS: usize = 4_000;
 /// Minimum accepted speech rate multiplier.
@@ -34,6 +36,8 @@ pub const MAX_RATE: f64 = 2.0;
 pub const DEFAULT_CALLER_MEMORY_DEPTH: u8 = 2;
 /// Maximum caller-history summaries a mode may inject (T-046).
 pub const MAX_CALLER_MEMORY_DEPTH: u8 = 5;
+/// Default persona display name for modes (T-063).
+pub const DEFAULT_PERSONA_NAME: &str = "drusty";
 
 /// Known mode kinds (ADR-016's eight requested modes).
 ///
@@ -246,6 +250,8 @@ impl ModePolicy {
 pub struct ModeConfig {
     /// Config-row key (lowercase slug; known names match [`ModeKind`]).
     pub name: String,
+    /// Display name the assistant uses for this mode (T-063).
+    pub persona_name: String,
     /// System prompt for the brain.
     pub system_prompt: String,
     /// TTS voice identifier passed to the voice adapter.
@@ -261,7 +267,9 @@ pub struct ModeConfig {
 }
 
 impl ModeConfig {
-    /// Creates and validates a mode config object.
+    /// Creates and validates a mode config object with the default
+    /// [`DEFAULT_PERSONA_NAME`]; use a struct literal + [`Self::validate`]
+    /// to load a stored persona name.
     pub fn new(
         name: impl Into<String>,
         system_prompt: impl Into<String>,
@@ -273,6 +281,7 @@ impl ModeConfig {
     ) -> Result<Self, ModeError> {
         let config = Self {
             name: name.into(),
+            persona_name: DEFAULT_PERSONA_NAME.to_owned(),
             system_prompt: system_prompt.into(),
             voice: voice.into(),
             rate,
@@ -289,6 +298,7 @@ impl ModeConfig {
         if !is_valid_name(&self.name) {
             return Err(ModeError::InvalidName);
         }
+        validate_required("persona_name", &self.persona_name, MAX_PERSONA_NAME_CHARS)?;
         validate_required("system_prompt", &self.system_prompt, MAX_PROMPT_CHARS)?;
         validate_required("voice", &self.voice, MAX_VOICE_CHARS)?;
         validate_required("context_card", &self.context_card, MAX_CONTEXT_CARD_CHARS)?;
@@ -500,8 +510,9 @@ fn build_snapshot(
 /// [`ModeError::InvalidPolicy`] rather than silently dropping a mode.
 pub async fn load_configs(pool: &PgPool, tenant: TenantId) -> Result<Vec<ModeConfig>, ModeError> {
     let rows = sqlx::query(
-        "SELECT name, system_prompt, voice, rate, language_mix, policy::text AS policy, \
-         context_card FROM modes WHERE tenant_id = $1::uuid AND enabled ORDER BY name",
+        "SELECT name, persona_name, system_prompt, voice, rate, language_mix, \
+         policy::text AS policy, context_card FROM modes \
+         WHERE tenant_id = $1::uuid AND enabled ORDER BY name",
     )
     .bind(tenant.as_uuid().to_string())
     .fetch_all(pool)
@@ -509,6 +520,7 @@ pub async fn load_configs(pool: &PgPool, tenant: TenantId) -> Result<Vec<ModeCon
     let mut configs = Vec::with_capacity(rows.len());
     for row in rows {
         let name: String = row.try_get("name")?;
+        let persona_name: String = row.try_get("persona_name")?;
         let system_prompt: String = row.try_get("system_prompt")?;
         let voice: String = row.try_get("voice")?;
         let rate: f64 = row.try_get("rate")?;
@@ -519,15 +531,18 @@ pub async fn load_configs(pool: &PgPool, tenant: TenantId) -> Result<Vec<ModeCon
         let policy_value: Value =
             serde_json::from_str(&policy_text).map_err(|_| ModeError::InvalidPolicy)?;
         let policy = ModePolicy::from_json(&policy_value)?;
-        configs.push(ModeConfig::new(
+        let config = ModeConfig {
             name,
+            persona_name,
             system_prompt,
             voice,
             rate,
             language_mix,
             policy,
             context_card,
-        )?);
+        };
+        config.validate()?;
+        configs.push(config);
     }
     Ok(configs)
 }
@@ -549,6 +564,7 @@ mod tests {
     fn config(name: &str, prompt: &str) -> ModeConfig {
         ModeConfig {
             name: name.to_owned(),
+            persona_name: "drusty".to_owned(),
             system_prompt: prompt.to_owned(),
             voice: "hinglish-neutral".to_owned(),
             rate: 1.0,
@@ -679,6 +695,18 @@ mod tests {
             Err(ModeError::EmptyField("context_card"))
         ));
         cfg.context_card = "card".to_owned();
+
+        cfg.persona_name = "  ".to_owned();
+        assert!(matches!(
+            cfg.validate(),
+            Err(ModeError::EmptyField("persona_name"))
+        ));
+        cfg.persona_name = "x".repeat(65);
+        assert!(matches!(
+            cfg.validate(),
+            Err(ModeError::FieldTooLong("persona_name"))
+        ));
+        cfg.persona_name = "drusty".to_owned();
 
         cfg.rate = 0.4;
         assert!(matches!(cfg.validate(), Err(ModeError::InvalidRate)));

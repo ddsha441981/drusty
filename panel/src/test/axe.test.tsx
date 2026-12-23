@@ -3,9 +3,11 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { ModesPage } from '../pages/ModesPage';
 import { ProvidersPage } from '../pages/ProvidersPage';
 import { AuthProvider } from '../auth';
 import { installFetch, installWebSocket, latestSocket, sampleLiveCall } from './helpers';
+import { installModesFake } from './modesFake';
 import { installProvidersFake } from './providersFake';
 
 // jsdom has no layout/paint, so axe's color-contrast rule cannot evaluate;
@@ -89,6 +91,13 @@ describe('axe baseline', () => {
     const { container } = render(<ProvidersPage />);
     await screen.findByRole('heading', { name: 'openrouter', level: 3 });
     await screen.findByRole('table', { name: 'Key health' });
+    expect(await criticalViolations(container)).toEqual([]);
+  });
+
+  it('modes page with mode list and editor has zero critical violations', async () => {
+    installModesFake();
+    const { container } = render(<ModesPage />);
+    await screen.findByRole('heading', { name: 'anonymous', level: 2 });
     expect(await criticalViolations(container)).toEqual([]);
   });
 

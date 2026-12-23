@@ -7,7 +7,7 @@ is recorded in ADR-021.
 
 ```bash
 npm ci --ignore-scripts   # install exactly from package-lock.json
-npm run dev               # Vite dev server; proxies /auth, /providers, /calls (non-HTML) to 127.0.0.1:8081
+npm run dev               # Vite dev server; proxies /auth, /providers, /keys, /routes, /modes, /feedback, /calls, /live (non-HTML) to 127.0.0.1:8081
 npm run check             # prettier --check + eslint + tsc --noEmit + vitest
 npm run build             # tsc --noEmit + vite build → dist/
 ```
@@ -58,6 +58,23 @@ the admin-api bounds; errors are tied to inputs via `aria-describedby` and
 reorder (buttons + drag-drop), validation and a DOM/response audit proving
 no submitted secret ever appears in the DOM or in any response body; the
 Providers page is also in the axe baseline.
+
+## Modes page (`/modes`, T-063)
+
+Loads `GET /modes` and `GET /feedback/stats`. The left list shows all modes
+(voice/rate/language meta, Enabled/Disabled chip, enable checkbox that `PUT`s
+`{ enabled }` and announces the change); selecting a mode opens the editor:
+persona name, system prompt, context card, voice, rate, language mix, and
+policy fields (detail sharing, transfer, take message, callback slot, caller
+memory depth). The Prompt version block shows the current
+`policy::prompt_version` key, last update time and a feedback stub counting
+only the bucket matching that version (older versions hide, new prompts show
+"No feedback yet"). Save sends the full update; client validation mirrors
+admin-api bounds with `aria-invalid`/`aria-describedby` errors, a `role="alert"`
+summary, and a `role="status"` notice including the new prompt version.
+Tests (`src/test/ModesPage.test.tsx`) cover the 8-mode list, edit + version
+change, validation, enable toggle, initial disabled state, voice/policy edits
+and server errors; the Modes page is in the axe baseline.
 
 ## Accessibility
 

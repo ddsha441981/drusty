@@ -59,6 +59,36 @@ middleware; responses stay masked):
   reload + fresh-state order, provider edit, masked key health counters) and
   the summary-job e2e asserts the counters.
 
+## Modes editor backend (T-063)
+
+All behind the same auth middleware; rows are tenant-scoped:
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/modes` | — | `{ modes: [View] }` — every mode (enabled and disabled) sorted by name; `View` carries `name, persona_name, system_prompt, voice, rate, language_mix, policy, context_card, enabled, prompt_version, updated_at` (RFC 3339) |
+| PUT | `/modes/{name}` | `{ persona_name?, system_prompt?, voice?, rate?, language_mix?, policy?, context_card?, enabled? }` | 200 updated `View`; 400 on empty body / validation error, 404 unknown mode |
+
+- Validation: the partial update is merged onto the stored row and passed
+  through `policy::ModeConfig::validate` (non-empty bounded fields, rate
+  `0.5..=2.0`, strict `ModePolicy` schema with `caller_memory_depth ≤ 5`);
+  `prompt_version` is computed by `policy::prompt_version` over
+  `system_prompt` + `context_card` (T-058) so feedback buckets reset on
+  prompt/context edits only.
+- Write-through: `AppState` owns a `policy::ModeRegistry` loaded at startup
+  (`ModeRegistry::from_db` for the configured tenant, exposed via
+  `mode_registry`, `current_modes`, `subscribe_modes`). Every `PUT` persists
+  the row, reloads `policy::load_configs` (enabled rows only) and calls
+  `ModeRegistry::reload`, broadcasting a fresh snapshot to subscribers — the
+  next call reads the new prompt/voice/policy without a restart. A disabled
+  mode is filtered out by `load_configs`, so it leaves the snapshot (shuffle
+  candidates skip it) while `GET /modes` still lists it for re-enabling.
+- Migration `0010_mode_persona` adds `modes.persona_name text NOT NULL DEFAULT
+  'drusty'`.
+- Tests: `tests/modes_db.rs` (auth 401s, list fields + prompt version, prompt
+  edit visible in the registry snapshot and `render_mode_prompt` for the next
+  call, voice/policy/persona edits, validation matrix, disable removes the
+  mode from the snapshot while list keeps it, re-enable restores it).
+
 ## Owner export (T-037)
 
 `GET /calls/{call_id}/export` is outside the global auth middleware so an
