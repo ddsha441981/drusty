@@ -115,3 +115,23 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
   `DATABASE_URL`): IST-day window boundaries, mode/reason breakdown, notable
   ordering with summary + action items, out-of-window rows excluded, empty
   window yields defaults.
+
+## Retention & orphan cleanup (T-059; ADR-009)
+
+- Migration `0008_retention_runs`: `retention_runs` table (`tenant_id NOT NULL`,
+  RLS `tenant_isolation`, index `(tenant_id, run_at DESC)`) recording each
+  cleanup run's timestamp + deletion counts for the Health API.
+- `memory::retention::enforce(pool, tenant, days, now)` — one transaction
+  deletes, scoped to the tenant: transcripts of calls with
+  `started_at < now - days`, those calls, `caller_history` rows with
+  `ts < now - days` or a blank alias, and delivered `events_outbox` rows;
+  inserts the run into `retention_runs` and returns
+  `CleanupReport { run_at, calls_deleted, transcripts_deleted,
+  history_deleted, outbox_deleted }`. `days == 0` →
+  `Error::InvalidRetentionDays`. `DEFAULT_RETENTION_DAYS = 30`.
+- `memory::retention::latest_run(pool, tenant)` — newest recorded run (or
+  `None`) for the Health API.
+- Tests: `cargo test -p memory --test retention_db` (skips without
+  `DATABASE_URL`): cutoff boundaries, expired vs fresh rows, blank-alias
+  orphan, delivered vs undelivered outbox, tenant isolation, zero-days
+  rejection, recorded run via `latest_run`.

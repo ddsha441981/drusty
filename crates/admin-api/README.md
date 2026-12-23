@@ -225,3 +225,23 @@ binary (the binary now spawns the T-047 `policy::run_outbox_consumer` onto an
   Asia/Tokyo day view, invalid tz); `summary_job_db` asserts one per-call
   digest per stored summary (failed attempts and idempotent repeats do not
   push).
+
+## Retention job & Health API (T-059)
+
+- `retention_job::CleanupConfig` — `RETENTION_DAYS` env (default 30;
+  invalid values warn `retention_config_invalid` and fall back to 30).
+- `retention_job::run_once(pool, tenant, config, now)` — wraps
+  `memory::enforce` and logs `retention_run` with the counts (no row
+  content); returns `memory::CleanupReport`.
+- `retention_job::run_scheduler(state, config)` — nightly task at
+  `DEFAULT_RETENTION_HOUR` (03:00 tenant-local, reusing `tenants.tz` +
+  `policy::next_digest_at`); logs `retention_scheduled` / `retention_failed`.
+  Spawned unconditionally from `main.rs`.
+- `GET /health` (authenticated) — `{"status":"ok","retention": null |
+  {"last_run_at","calls_deleted","transcripts_deleted","history_deleted",
+  "outbox_deleted"}}` from `memory::latest_run` (T-066 Health page
+  consumer).
+- Tests: `cargo test -p admin-api --test retention_db` (fixed clock 30-day
+  window: expired call + transcript + history + delivered outbox deleted,
+  fresh/undelivered kept, `/health` auth 401, null before first run, counts
+  after `run_once`).

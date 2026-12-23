@@ -33,6 +33,7 @@ pub mod feedback;
 pub mod live_feed;
 pub mod panel_auth;
 pub mod providers;
+pub mod retention_job;
 pub mod summary_job;
 
 /// Personal tenant id seeded by the baseline migration (v1 single-user).
@@ -298,6 +299,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/calls/{call_id}/decline", post(actions::decline))
         .route("/calls/{call_id}/feedback", post(feedback::submit))
         .route("/feedback/stats", get(feedback::stats))
+        .route("/health", get(retention_job::health))
         .route("/live/ws", get(live_feed::ws))
         .layer(middleware::from_fn_with_state(
             state.clone(),
