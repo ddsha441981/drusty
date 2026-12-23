@@ -73,6 +73,30 @@ pub struct Add {
     pub secret: Option<String>,
 }
 
+/// Request body for `PUT /providers/{id}` — partial metadata update.
+#[derive(Deserialize)]
+pub struct Update {
+    /// Optional new display name (unique per tenant).
+    pub name: Option<String>,
+    /// Optional new OpenAI-compatible base URL.
+    pub base_url: Option<String>,
+    /// Optional new provider kind.
+    pub kind: Option<String>,
+    /// Optional new pool priority (0..=10000).
+    pub priority: Option<i32>,
+    /// Optional new pool weight (1..=1000).
+    pub weight: Option<i32>,
+    /// Optional enabled flag (re-enable a disabled provider).
+    pub enabled: Option<bool>,
+}
+
+/// Response body for `GET /keys/health`.
+#[derive(Debug, Serialize)]
+pub struct KeyHealthList {
+    /// Masked keys with request/error counters and cooldown state.
+    pub keys: Vec<router::vault::KeyHealth>,
+}
+
 /// Request body for `POST /providers/{id}/rotate`. Never logged.
 #[derive(Deserialize)]
 pub struct Rotate {
@@ -127,6 +151,10 @@ pub(crate) struct ApiError {
 }
 
 impl ApiError {
+    pub(crate) fn new(status: StatusCode, message: &'static str) -> Self {
+        Self { status, message }
+    }
+
     fn bad_request(message: &'static str) -> Self {
         Self {
             status: StatusCode::BAD_REQUEST,
@@ -166,7 +194,7 @@ impl IntoResponse for ApiError {
     }
 }
 
-fn internal<E: std::fmt::Display>(err: E) -> ApiError {
+pub(crate) fn internal<E: std::fmt::Display>(err: E) -> ApiError {
     tracing::error!(error = %err, "admin api internal error");
     ApiError::internal()
 }
@@ -227,6 +255,89 @@ fn validate_add(body: Add) -> Result<ValidAdd, ApiError> {
         label,
         secret,
     })
+}
+
+struct ValidUpdate {
+    name: Option<String>,
+    base_url: Option<String>,
+    kind: Option<String>,
+    priority: Option<i32>,
+    weight: Option<i32>,
+    enabled: Option<bool>,
+}
+
+fn validate_update(body: Update) -> Result<ValidUpdate, ApiError> {
+    let valid = ValidUpdate {
+        name: body.name.as_deref().map(validate_name).transpose()?,
+        base_url: body
+            .base_url
+            .as_deref()
+            .map(validate_base_url)
+            .transpose()?,
+        kind: body.kind.as_deref().map(validate_kind).transpose()?,
+        priority: body.priority.map(validate_priority).transpose()?,
+        weight: body.weight.map(validate_weight).transpose()?,
+        enabled: body.enabled,
+    };
+    if valid.name.is_none()
+        && valid.base_url.is_none()
+        && valid.kind.is_none()
+        && valid.priority.is_none()
+        && valid.weight.is_none()
+        && valid.enabled.is_none()
+    {
+        return Err(ApiError::bad_request("no fields to update"));
+    }
+    Ok(valid)
+}
+
+fn validate_name(raw: &str) -> Result<String, ApiError> {
+    let name = raw.trim();
+    if name.is_empty() {
+        return Err(ApiError::bad_request("name is required"));
+    }
+    if name.len() > MAX_NAME_LEN {
+        return Err(ApiError::bad_request("name is too long"));
+    }
+    Ok(name.to_owned())
+}
+
+fn validate_base_url(raw: &str) -> Result<String, ApiError> {
+    let base_url = raw.trim();
+    if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
+        return Err(ApiError::bad_request(
+            "base_url must start with http:// or https://",
+        ));
+    }
+    if base_url.len() > MAX_URL_LEN {
+        return Err(ApiError::bad_request("base_url is too long"));
+    }
+    Ok(base_url.to_owned())
+}
+
+fn validate_kind(raw: &str) -> Result<String, ApiError> {
+    let kind = raw.trim();
+    if kind.is_empty() {
+        return Err(ApiError::bad_request("kind is required"));
+    }
+    if kind.len() > MAX_KIND_LEN {
+        return Err(ApiError::bad_request("kind is too long"));
+    }
+    Ok(kind.to_owned())
+}
+
+fn validate_priority(priority: i32) -> Result<i32, ApiError> {
+    if !(0..=10_000).contains(&priority) {
+        return Err(ApiError::bad_request("priority out of range"));
+    }
+    Ok(priority)
+}
+
+fn validate_weight(weight: i32) -> Result<i32, ApiError> {
+    if !(1..=1_000).contains(&weight) {
+        return Err(ApiError::bad_request("weight out of range"));
+    }
+    Ok(weight)
 }
 
 fn validate_rotate(body: Rotate) -> Result<(String, SecretKey), ApiError> {
@@ -406,6 +517,61 @@ pub(crate) async fn disable(
     Ok(Json(one_view(&state, row).await?))
 }
 
+/// `PUT /providers/{id}` — partial update of provider metadata (edit form).
+pub(crate) async fn update(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Update>,
+) -> Result<Json<View>, ApiError> {
+    let valid = validate_update(body)?;
+    let tenant = state.tenant_id();
+    let updated = sqlx::query(
+        "UPDATE providers SET \
+            name = COALESCE($3::text, name), \
+            base_url = COALESCE($4::text, base_url), \
+            kind = COALESCE($5::text, kind), \
+            priority = COALESCE($6::int, priority), \
+            weight = COALESCE($7::int, weight), \
+            enabled = COALESCE($8::bool, enabled) \
+         WHERE id = $1 AND tenant_id = $2 \
+         RETURNING id, name, base_url, kind, priority, weight, enabled, status",
+    )
+    .bind(id)
+    .bind(tenant)
+    .bind(valid.name.as_deref())
+    .bind(valid.base_url.as_deref())
+    .bind(valid.kind.as_deref())
+    .bind(valid.priority)
+    .bind(valid.weight)
+    .bind(valid.enabled)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|err| {
+        if is_unique_violation(&err) {
+            ApiError::conflict()
+        } else {
+            internal(err)
+        }
+    })?
+    .ok_or_else(ApiError::not_found)?;
+    let row = ProviderRow::from_db(&updated).map_err(internal)?;
+    state.reload_routes().await.map_err(internal)?;
+    tracing::info!(provider_id = %id, "provider updated");
+    Ok(Json(one_view(&state, row).await?))
+}
+
+/// `GET /keys/health` — masked keys with requests/errors/cooldown-until.
+pub(crate) async fn key_health(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<KeyHealthList>, ApiError> {
+    let keys = state
+        .keys
+        .health(state.tenant_id())
+        .await
+        .map_err(internal)?;
+    Ok(Json(KeyHealthList { keys }))
+}
+
 /// `POST /providers/{id}/ping` — probes `{base_url}/models` and records health.
 pub(crate) async fn ping(
     State(state): State<Arc<AppState>>,
@@ -526,6 +692,48 @@ mod tests {
         assert!(validate_add(add_body("x", "https://x.test", Some("  "))).is_err());
         let too_long = "s".repeat(MAX_SECRET_LEN + 1);
         assert!(validate_add(add_body("x", "https://x.test", Some(&too_long))).is_err());
+    }
+
+    #[test]
+    fn update_validation_rejects_empty_and_bad_fields() {
+        let empty = Update {
+            name: None,
+            base_url: None,
+            kind: None,
+            priority: None,
+            weight: None,
+            enabled: None,
+        };
+        assert!(validate_update(empty).is_err());
+        let ok = validate_update(Update {
+            name: Some(" renamed ".to_owned()),
+            base_url: None,
+            kind: None,
+            priority: Some(5),
+            weight: None,
+            enabled: Some(false),
+        });
+        assert!(
+            matches!(&ok, Ok(v) if v.name.as_deref() == Some("renamed") && v.enabled == Some(false))
+        );
+        assert!(validate_update(Update {
+            name: None,
+            base_url: Some("ftp://bad".to_owned()),
+            kind: None,
+            priority: None,
+            weight: None,
+            enabled: None,
+        })
+        .is_err());
+        assert!(validate_update(Update {
+            name: None,
+            base_url: None,
+            kind: None,
+            priority: Some(-1),
+            weight: Some(0),
+            enabled: None,
+        })
+        .is_err());
     }
 
     #[test]

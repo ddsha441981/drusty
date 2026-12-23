@@ -13,6 +13,7 @@ only — plaintext and ciphertext never leave the process.
 |---|---|---|---|
 | GET | `/providers` | — | `{ providers: [View] }` (keys masked) |
 | POST | `/providers` | `{ name, base_url, kind, priority?, weight?, label?, secret? }` | 201 `View`; duplicate name → 409 |
+| PUT | `/providers/{id}` | `{ name?, base_url?, kind?, priority?, weight?, enabled? }` | 200 `View`; empty payload → 400, duplicate name → 409 |
 | POST | `/providers/{id}/rotate` | `{ secret, label? }` | 201 `MaskedKey`; new key enabled, older keys disabled |
 | POST | `/providers/{id}/disable` | — | 200 `View` with `enabled=false` |
 | POST | `/providers/{id}/ping` | — | 200 `{ ok, http_status, latency_ms, detail }`; GETs `{base_url}/models` with the first enabled key (if any) and writes `providers.status` `healthy`/`unhealthy` |
@@ -31,6 +32,32 @@ only — plaintext and ciphertext never leave the process.
   add→list→rotate→disable, masked contract (no raw secret in any response),
   ping healthy/unhealthy against a raw-TCP `/models` mock asserting the active
   rotated key is sent, and watch notification on rotate/disable.
+
+## Providers page backend (T-062)
+
+Support endpoints for the panel Providers page (all behind the same auth
+middleware; responses stay masked):
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| PUT | `/providers/{id}` | partial provider fields (see table above) | 200 `View`; validation mirrors `POST /providers` |
+| GET | `/keys/health` | — | `{ keys: [KeyHealth] }` — `MaskedKey` fields + `requests`, `errors`, `cooldown_until` |
+| GET | `/routes` | — | `{ routes: [RouteRow] }` — every task's routes in effective order (`task`, `priority`, `weight` desc, `level`, ids) with `provider_enabled` |
+| PUT | `/routes/{task}/order` | `{ route_ids: [uuid] }` (exact permutation of the task's routes) | 200 `{ routes }`; 400 on unknown task/duplicates/unknown ids |
+
+- Reorder semantics: `routes.level` is rewritten `1..n` in the requested
+  order (two-phase to dodge the unique `(tenant_id, task, level)` index) and
+  the involved providers get `providers.priority = 1..n` in first-appearance
+  order — the router's comparator is priority → weight → level → id, so the
+  dragged order is what `RouteStore` serves after `reload_routes()` notifies
+  subscribers. Persisted in one transaction; verified by fresh `AppState`.
+- Key health counters are incremented by the summary job:
+  `KeyStore::record_request` on a completed summary,
+  `KeyStore::record_error` on provider open/stream failures
+  (`RateLimited` sets a 60 s `cooldown_until`).
+- Tests: `tests/routes_keys_db.rs` (auth 401s, reorder validation, persistence +
+  reload + fresh-state order, provider edit, masked key health counters) and
+  the summary-job e2e asserts the counters.
 
 ## Owner export (T-037)
 

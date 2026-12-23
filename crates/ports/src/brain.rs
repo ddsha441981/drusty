@@ -33,6 +33,17 @@ impl Task {
             Self::Embed => "embed",
         }
     }
+
+    /// Parses a stable wire/storage name back into a task.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "brain" => Some(Self::Brain),
+            "classify" => Some(Self::Classify),
+            "summary" => Some(Self::Summary),
+            "embed" => Some(Self::Embed),
+            _ => None,
+        }
+    }
 }
 
 /// Chat role of a message.

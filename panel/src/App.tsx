@@ -5,6 +5,7 @@ import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
+import { ProvidersPage } from './pages/ProvidersPage';
 import { useAuth } from './auth';
 
 export function App(): React.JSX.Element {
@@ -37,15 +38,7 @@ export function App(): React.JSX.Element {
               />
             }
           />
-          <Route
-            path="providers"
-            element={
-              <PlaceholderPage
-                title="Providers"
-                description="Telephony, speech, and brain provider configuration."
-              />
-            }
-          />
+          <Route path="providers" element={<ProvidersPage />} />
           <Route
             path="modes"
             element={<PlaceholderPage title="Modes" description="Call modes and routing rules." />}

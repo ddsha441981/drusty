@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use axum::extract::DefaultBodyLimit;
 use axum::middleware;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::Router;
 use policy::ControlRegistry;
 use ports::notify::Notify;
@@ -34,6 +34,7 @@ pub mod live_feed;
 pub mod panel_auth;
 pub mod providers;
 pub mod retention_job;
+pub mod routes;
 pub mod summary_job;
 
 /// Personal tenant id seeded by the baseline migration (v1 single-user).
@@ -279,7 +280,7 @@ impl AppState {
     }
 
     /// Reloads every task's route snapshot, notifying watch subscribers.
-    async fn reload_routes(&self) -> Result<(), Error> {
+    pub(crate) async fn reload_routes(&self) -> Result<(), Error> {
         for store in self.routes.values() {
             store.reload().await?;
         }
@@ -291,9 +292,13 @@ impl AppState {
 pub fn router(state: Arc<AppState>) -> Router {
     let protected = Router::new()
         .route("/providers", get(providers::list).post(providers::add))
+        .route("/providers/{id}", put(providers::update))
         .route("/providers/{id}/rotate", post(providers::rotate))
         .route("/providers/{id}/disable", post(providers::disable))
         .route("/providers/{id}/ping", post(providers::ping))
+        .route("/keys/health", get(providers::key_health))
+        .route("/routes", get(routes::list))
+        .route("/routes/{task}/order", put(routes::reorder))
         .route("/calls/{call_id}/accept", post(actions::accept))
         .route("/calls/{call_id}/take-message", post(actions::take_message))
         .route("/calls/{call_id}/decline", post(actions::decline))
