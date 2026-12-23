@@ -1,4 +1,4 @@
-## Unreleased ([d5baa11..cd8cb36](https://github.com/ddsha441981/drusty/compare/d5baa11..cd8cb36))
+## Unreleased ([d5baa11..7f72858](https://github.com/ddsha441981/drusty/compare/d5baa11..7f72858))
 #### CI
 - **(actions)** mark T-003 done after CI verification [T-003] - ([cfc596d](https://github.com/ddsha441981/drusty/commit/cfc596d438c169ab9d2f64c32c1c3ccac4e7d84e)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(actions)** grant pull-requests read scope for gitleaks on PRs [T-003] - ([3b159c5](https://github.com/ddsha441981/drusty/commit/3b159c5dc217794e5efccf378fe93e2d7d383db9)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -27,6 +27,7 @@
 - **(memory)** mark T-054 done after QA pass [T-054] - ([9d4dffe](https://github.com/ddsha441981/drusty/commit/9d4dffe2df2e103a13ed63e5ac764d75eb333045)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(memory)** mark T-042 done after QA pass [T-042] - ([fe782fa](https://github.com/ddsha441981/drusty/commit/fe782fab6cea9065dfe984c7190c3a7b6d76ab4a)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(memory)** mark T-037 done after QA pass [T-037] - ([21cddd6](https://github.com/ddsha441981/drusty/commit/21cddd685c81139687276fed8265696c20a04b2f)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(panel)** mark T-064 done after QA pass [T-064] - ([7f72858](https://github.com/ddsha441981/drusty/commit/7f728586a436b2eb8d9c111e1d7a879c97e2bd90)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(panel)** mark T-063 done after QA pass [T-063] - ([cd8cb36](https://github.com/ddsha441981/drusty/commit/cd8cb3633014ab47b7f40c1af716490e567cb8f6)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(panel)** mark T-062 done after QA pass [T-062] - ([d940a33](https://github.com/ddsha441981/drusty/commit/d940a33a83ce245e82e4eb2be1a7314ffb741c04)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(panel)** mark T-061 done after QA pass [T-061] - ([734a35f](https://github.com/ddsha441981/drusty/commit/734a35f9420fb0e9333ded94a43471e16bdbc60b)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -51,6 +52,7 @@
 - **(workspace)** add core purity grep gate script [T-001] - ([6c6639b](https://github.com/ddsha441981/drusty/commit/6c6639bbe82f394c7499e902ee05914aaf785a46)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** scaffold cargo workspace with crate skeletons [T-001] - ([f036f5e](https://github.com/ddsha441981/drusty/commit/f036f5efe5ad2fbb0d7868900f8b350e11b12263)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Documentation
+- **(changelog)** regenerate from conventional commits [T-063] - ([5abef23](https://github.com/ddsha441981/drusty/commit/5abef233d86e99e0800043269e2a3f6bbcf1b050)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-062] - ([4b6e701](https://github.com/ddsha441981/drusty/commit/4b6e701f2e8fa7d12c00fa61209f4ef55f39b5af)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-046] - ([d5b35f0](https://github.com/ddsha441981/drusty/commit/d5b35f02653e2b3b6eb1a308b435fbb089f03eef)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-059] - ([a9f65ff](https://github.com/ddsha441981/drusty/commit/a9f65ff92210630c7cf8ef538ee3694e1b4f2345)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -118,6 +120,7 @@
 - **(memory)** scrubbed transcript persistence and authenticated export [T-037] - ([fe4cb28](https://github.com/ddsha441981/drusty/commit/fe4cb28ee08ef2873651c1134b25a0e07ae7b158)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(memory)** mark T-004 done after QA pass [T-004] - ([7c8d581](https://github.com/ddsha441981/drusty/commit/7c8d58189c5143701666530c1b613fadfff65d38)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(memory)** postgres baseline with tenant-scoped schema and RLS stubs [T-004] - ([b373f29](https://github.com/ddsha441981/drusty/commit/b373f2912d15dd66ff744dfd813d88330a674b0a)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(panel)** calls list with transcript search and summaries [T-064] - ([d53ab00](https://github.com/ddsha441981/drusty/commit/d53ab001a6fc5782825121e2cae4428246acc9b7)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(panel)** modes editor with prompts, voices, toggles [T-063] - ([be5f514](https://github.com/ddsha441981/drusty/commit/be5f514ed6fa53098e59707fca78af7fd4aeb4b8)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(panel)** providers page with masked keys, ping, drag priority [T-062] - ([60f860f](https://github.com/ddsha441981/drusty/commit/60f860f62a6f338b0f6635c64df6e63600519f65)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(panel)** live page with streaming transcript, actions, cost meter [T-061] - ([67c8791](https://github.com/ddsha441981/drusty/commit/67c8791f9e8fbb24227e86a133a40ab423aeef96)) - [@ddsha441981](https://github.com/ddsha441981)
