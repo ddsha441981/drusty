@@ -1,10 +1,10 @@
 import axe from 'axe-core';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { AuthProvider } from '../auth';
-import { installFetch } from './helpers';
+import { installFetch, installWebSocket, latestSocket, sampleLiveCall } from './helpers';
 
 // jsdom has no layout/paint, so axe's color-contrast rule cannot evaluate;
 // contrast is checked manually against the palette in styles.css (>= 4.5:1).
@@ -47,6 +47,38 @@ describe('axe baseline', () => {
       </AuthProvider>,
     );
     await screen.findByRole('heading', { name: 'Overview' });
+    expect(await criticalViolations(container)).toEqual([]);
+  });
+
+  it('live page with an active call has zero critical violations', async () => {
+    const user = userEvent.setup();
+    installFetch({ authenticated: true });
+    installWebSocket();
+    const { container } = render(
+      <AuthProvider>
+        <App />
+      </AuthProvider>,
+    );
+    await screen.findByRole('heading', { name: 'Overview' });
+    await user.click(screen.getByRole('link', { name: 'Live' }));
+    expect(await screen.findByRole('heading', { name: 'Live calls' })).toBeInTheDocument();
+    const socket = latestSocket();
+    act(() => socket.open());
+    act(() =>
+      socket.emit({
+        type: 'snapshot',
+        calls: [
+          sampleLiveCall({
+            transcript: [
+              { role: 'caller', text: 'Hello there', ts: '2026-12-23T10:00:01Z' },
+              { role: 'assistant', text: 'How can I help?', ts: '2026-12-23T10:00:02Z' },
+            ],
+            total_cost_usd: 0.0012,
+          }),
+        ],
+      }),
+    );
+    expect(await screen.findByText('Hello there')).toBeInTheDocument();
     expect(await criticalViolations(container)).toEqual([]);
   });
 

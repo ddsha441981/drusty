@@ -1,8 +1,13 @@
+import { Link } from 'react-router-dom';
+
 export function OverviewPage(): React.JSX.Element {
   return (
     <section aria-labelledby="overview-title">
       <h1 id="overview-title">Overview</h1>
       <p className="muted">Live call status and recent activity will appear here.</p>
+      <p>
+        <Link to="/live">Open live calls</Link>
+      </p>
       <div className="card-grid">
         <article className="card" aria-labelledby="calls-card-title">
           <h2 id="calls-card-title">Calls</h2>

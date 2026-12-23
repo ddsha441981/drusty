@@ -11,7 +11,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 memory = { version = "0.1", path = "../memory" }
 pii-guard = { version = "0.1", path = "../pii-guard" }
 policy = { version = "0.1", path = "../policy" }
@@ -27,8 +27,11 @@ tracing = "0.1"
 tower-http = { version = "0.6", features = ["fs"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1", features = ["v4"] }
+futures-util = { version = "0.3.34", features = ["sink"] }
+jiff = { version = "1", features = ["serde"] }
 
 [dev-dependencies]
 domain-core = { version = "0.1", path = "../domain-core" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
+tokio-tungstenite = "0.30.0"
 tower = { version = "0.5", features = ["util"] }

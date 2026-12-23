@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { LivePage } from './pages/LivePage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { OverviewPage } from './pages/OverviewPage';
@@ -26,6 +27,7 @@ export function App(): React.JSX.Element {
       <Routes>
         <Route element={<Layout onLogout={() => setAuthenticated(false)} />}>
           <Route index element={<OverviewPage />} />
+          <Route path="live" element={<LivePage />} />
           <Route
             path="calls"
             element={

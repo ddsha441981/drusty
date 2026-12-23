@@ -161,9 +161,11 @@ async fn session_end_persists_call_and_scrubbed_transcripts_with_search(
     let empty = search_transcripts(&pool, tenant, "   ", 10).await;
     assert!(matches!(empty, Err(Error::InvalidSearchQuery)));
 
-    // G8: full dump of this tenant's call/transcript rows has no raw numbers.
-    let rows: Vec<String> = sqlx::query_scalar(
-        "SELECT c.call_sid || '|' || c.alias || '|' || c.mode || '|' || c.flow || '|' || \
+    // G8: full dump of this tenant's stored text columns has no raw numbers.
+    // `call_sid` is a system identifier (`CA` + random UUID), so its random hex can
+    // legitimately contain a 10+ digit run; check it for the literal raw numbers only.
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT c.call_sid, c.alias || '|' || c.mode || '|' || c.flow || '|' || \
                 c.consent_note || '|' || COALESCE(t.text_masked, '') \
          FROM calls c LEFT JOIN transcripts t ON t.call_id = c.id \
          WHERE c.tenant_id = $1",
@@ -172,10 +174,14 @@ async fn session_end_persists_call_and_scrubbed_transcripts_with_search(
     .fetch_all(&pool)
     .await?;
     assert!(!rows.is_empty());
-    for line in &rows {
+    for (call_sid, line) in &rows {
         assert!(!has_ten_digit_run(line), "raw run in dump: {line}");
         for raw in RAW_NUMBERS {
             assert!(!line.contains(raw), "raw number in dump: {line}");
+            assert!(
+                !call_sid.contains(raw),
+                "raw number in call_sid: {call_sid}"
+            );
         }
     }
 

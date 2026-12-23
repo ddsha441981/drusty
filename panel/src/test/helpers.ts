@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import type { LiveCall } from '../live/protocol';
 
 export interface FakeServer {
   authenticated: boolean;
@@ -37,4 +38,72 @@ export function installFetch(options: Partial<FakeServer> = {}): FakeServer {
   );
   vi.stubGlobal('fetch', fetchMock);
   return server;
+}
+
+export const LIVE_CALL_ID = '11111111-1111-4111-8111-111111111111';
+
+export function sampleLiveCall(overrides: Partial<LiveCall> = {}): LiveCall {
+  return {
+    call_id: LIVE_CALL_ID,
+    call_sid: 'CA-T061',
+    alias: 'CALLER-4',
+    label: 'Family',
+    masked: '98xxxx3210',
+    mode: 'normal',
+    state: 'greeting',
+    started_at: '2026-12-23T10:00:00Z',
+    transcript: [],
+    total_cost_usd: 0,
+    ...overrides,
+  };
+}
+
+export class FakeSocket {
+  static instances: FakeSocket[] = [];
+  readonly url: string;
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  closeCalls = 0;
+
+  constructor(url: string) {
+    this.url = url;
+    FakeSocket.instances.push(this);
+  }
+
+  send(): void {
+    // The live WS contract is server-push only.
+  }
+
+  close(): void {
+    this.closeCalls += 1;
+    this.onclose?.();
+  }
+
+  open(): void {
+    this.onopen?.();
+  }
+
+  emit(payload: unknown): void {
+    const data = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    this.onmessage?.({ data });
+  }
+
+  serverClose(): void {
+    this.onclose?.();
+  }
+}
+
+export function installWebSocket(): void {
+  FakeSocket.instances = [];
+  vi.stubGlobal('WebSocket', FakeSocket);
+}
+
+export function latestSocket(): FakeSocket {
+  const socket = FakeSocket.instances.at(-1);
+  if (socket === undefined) {
+    throw new Error('no WebSocket instance created');
+  }
+  return socket;
 }
