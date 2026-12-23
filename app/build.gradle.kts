@@ -38,7 +38,9 @@ android {
         warningsAsErrors = true
         checkReleaseBuilds = true
         checkDependencies = false
-        disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
+        // OldTargetApi: targetSdk 35 is the max AGP 8.7.3 is tested against; bump
+        // toolchain (AGP + compileSdk/targetSdk 36) together in a later ticket.
+        disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable", "OldTargetApi")
     }
 }
 
