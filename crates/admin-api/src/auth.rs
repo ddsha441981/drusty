@@ -17,15 +17,18 @@ use axum::Json;
 
 use crate::AppState;
 
-/// Middleware guarding every admin route; rejects missing/wrong bearer tokens
-/// with `401 {"error":"unauthorized"}`.
+/// Middleware guarding every admin route; accepts either the bearer password
+/// (API clients/tests) or a live panel session cookie (T-060). Rejects missing
+/// or wrong credentials with `401 {"error":"unauthorized"}`.
 pub(crate) async fn require_auth(
     State(state): State<Arc<AppState>>,
     request: Request,
     next: Next,
 ) -> Response {
     let expected = state.config.admin_password();
-    if !headers_authorized(request.headers(), expected) {
+    let bearer = headers_authorized(request.headers(), expected);
+    let cookie = crate::panel_auth::session_authorized(&state, request.headers());
+    if !bearer && !cookie {
         return (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({ "error": "unauthorized" })),
@@ -47,13 +50,13 @@ pub(crate) fn headers_authorized(headers: &HeaderMap, expected: &str) -> bool {
 
 /// Checks a presented bearer token against the configured password; an empty
 /// configured password always rejects (fail closed).
-fn authorized(expected: &str, provided: Option<&str>) -> bool {
+pub(crate) fn authorized(expected: &str, provided: Option<&str>) -> bool {
     !expected.is_empty()
         && provided.is_some_and(|token| constant_time_eq(token.as_bytes(), expected.as_bytes()))
 }
 
 /// Constant-time byte comparison (length mismatch returns early).
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }
