@@ -122,6 +122,8 @@ mod tests {
             public_url: PUBLIC_URL.to_owned(),
             owner_number: None,
             owner_app_identity: ports::telephony::AppIdentity::new("owner-app"),
+            pii: None,
+            labels: Arc::new(crate::identity::MemoryLabels::new()),
         })
     }
 

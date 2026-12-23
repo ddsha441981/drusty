@@ -26,6 +26,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
+use crate::identity::CallerContext;
 use crate::mulaw;
 use crate::webhook::is_valid_call_sid;
 
@@ -316,6 +317,8 @@ pub struct SessionContext {
     pub tenant: String,
     /// Short-lived session token minted by the T-010 webhook.
     pub session: String,
+    /// Tokenized caller identity (alias + label + masked); never raw digits.
+    pub caller: CallerContext,
 }
 
 /// Session bootstrap failure.
@@ -343,11 +346,23 @@ impl SessionContext {
                 .cloned()
                 .ok_or(BootstrapError::MissingParameter(name))
         };
+        let alias = parameter("alias")?;
+        let masked = parameter("masked")?;
+        let label = start
+            .custom_parameters
+            .get("label")
+            .filter(|value| !value.is_empty())
+            .cloned();
         Ok(Self {
             call_sid: call_sid.to_owned(),
             stream_sid: start.stream_sid.clone(),
             tenant: parameter("tenant")?,
             session: parameter("session")?,
+            caller: CallerContext {
+                alias: ports::pii_vault::CallerAlias::new(alias),
+                label: label.map(ports::pii_vault::Label::new),
+                masked,
+            },
         })
     }
 }
@@ -557,7 +572,7 @@ mod tests {
     const CALL_SID: &str = "CA123";
     const STREAM_SID: &str = "MZ123";
     const FIXTURE_CONNECTED: &str = r#"{"event":"connected","protocol":"Call","version":"1.0.0"}"#;
-    const FIXTURE_START: &str = r#"{"event":"start","streamSid":"MZ123","start":{"streamSid":"MZ123","callSid":"CA123","customParameters":{"session":"sess-1","tenant":"personal"}}}"#;
+    const FIXTURE_START: &str = r#"{"event":"start","streamSid":"MZ123","start":{"streamSid":"MZ123","callSid":"CA123","customParameters":{"alias":"CALLER-42","masked":"91xxxxxx3210","session":"sess-1","tenant":"personal"}}}"#;
     const FIXTURE_MEDIA: &str =
         r#"{"event":"media","streamSid":"MZ123","media":{"payload":"/4AAfg=="}}"#;
     const FIXTURE_STOP: &str = r#"{"event":"stop","streamSid":"MZ123"}"#;
@@ -596,13 +611,15 @@ mod tests {
 
     #[test]
     fn full_twilio_start_frame_with_extra_fields_is_accepted() {
-        let full = r#"{"event":"start","sequenceNumber":"1","streamSid":"MZ123","start":{"streamSid":"MZ123","accountSid":"AC000","callSid":"CA123","tracks":["inbound"],"mediaFormat":{"encoding":"audio/x-mulaw","sampleRate":8000,"channels":1},"customParameters":{"tenant":"personal","session":"sess-1"}}}"#;
+        let full = r#"{"event":"start","sequenceNumber":"1","streamSid":"MZ123","start":{"streamSid":"MZ123","accountSid":"AC000","callSid":"CA123","tracks":["inbound"],"mediaFormat":{"encoding":"audio/x-mulaw","sampleRate":8000,"channels":1},"customParameters":{"alias":"CALLER-42","masked":"91xxxxxx3210","tenant":"personal","session":"sess-1"}}}"#;
         assert_eq!(
             parse_frame(full),
             Ok(Frame::Start(StartFrame {
                 stream_sid: STREAM_SID.to_owned(),
                 call_sid: CALL_SID.to_owned(),
                 custom_parameters: BTreeMap::from([
+                    ("alias".to_owned(), "CALLER-42".to_owned()),
+                    ("masked".to_owned(), "91xxxxxx3210".to_owned()),
                     ("session".to_owned(), "sess-1".to_owned()),
                     ("tenant".to_owned(), "personal".to_owned()),
                 ]),
@@ -688,6 +705,9 @@ mod tests {
             stream_sid: STREAM_SID.to_owned(),
             call_sid: CALL_SID.to_owned(),
             custom_parameters: BTreeMap::from([
+                ("alias".to_owned(), "CALLER-42".to_owned()),
+                ("label".to_owned(), "Bhai".to_owned()),
+                ("masked".to_owned(), "91xxxxxx3210".to_owned()),
                 ("session".to_owned(), session.to_owned()),
                 ("tenant".to_owned(), tenant.to_owned()),
             ]),
@@ -704,6 +724,11 @@ mod tests {
                 stream_sid: STREAM_SID.to_owned(),
                 tenant: "personal".to_owned(),
                 session: "sess-1".to_owned(),
+                caller: CallerContext {
+                    alias: ports::pii_vault::CallerAlias::new("CALLER-42"),
+                    label: Some(ports::pii_vault::Label::new("Bhai")),
+                    masked: "91xxxxxx3210".to_owned(),
+                },
             })
         );
     }
@@ -731,7 +756,19 @@ mod tests {
         };
         assert_eq!(
             SessionContext::bootstrap(CALL_SID, &empty),
-            Err(BootstrapError::MissingParameter("tenant"))
+            Err(BootstrapError::MissingParameter("alias"))
+        );
+        let mut no_alias = start_frame("personal", "sess-1");
+        no_alias.custom_parameters.remove("alias");
+        assert_eq!(
+            SessionContext::bootstrap(CALL_SID, &no_alias),
+            Err(BootstrapError::MissingParameter("alias"))
+        );
+        let mut no_masked = start_frame("personal", "sess-1");
+        no_masked.custom_parameters.remove("masked");
+        assert_eq!(
+            SessionContext::bootstrap(CALL_SID, &no_masked),
+            Err(BootstrapError::MissingParameter("masked"))
         );
     }
 
