@@ -19,8 +19,14 @@ use sqlx::{PgPool, Row};
 use thiserror::Error;
 use uuid::Uuid;
 
+pub mod calls;
 pub mod labels;
 
+pub use calls::{
+    call_transcripts, list_recent, persist_session_end, recent_for_alias, search_transcripts,
+    CallEnd, CallRecord, TranscriptEntry, TranscriptHit, MAX_CONSENT_NOTE_CHARS, MAX_QUERY_LIMIT,
+    MAX_SEARCH_QUERY_CHARS, MAX_TRANSCRIPT_CHARS, MAX_URGENCY,
+};
 pub use labels::{mode_for_label, ContactLabel, LabelLookup, LabelStore};
 
 /// Typed memory-layer errors (no raw values in messages).
@@ -53,6 +59,12 @@ pub enum Error {
     /// Pinned mode was not a valid lowercase mode config slug.
     #[error("invalid pinned mode")]
     InvalidPinnedMode,
+    /// Session-end record field failed validation (field name only, no value).
+    #[error("invalid session field: {0}")]
+    InvalidSessionField(&'static str),
+    /// Search query was empty or exceeded its length cap.
+    #[error("invalid search query")]
+    InvalidSearchQuery,
 }
 
 /// Validated transcript speaker role.
@@ -157,7 +169,7 @@ impl TranscriptStore {
     }
 }
 
-fn transcript_from_row(row: &PgRow) -> Result<Transcript, Error> {
+pub(crate) fn transcript_from_row(row: &PgRow) -> Result<Transcript, Error> {
     Ok(Transcript {
         id: row.try_get("id")?,
         call_id: row.try_get("call_id")?,

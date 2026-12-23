@@ -234,7 +234,7 @@ fn label_from_row(row: &PgRow) -> Result<ContactLabel, Error> {
     ContactLabel::new(alias, label, pinned_mode.as_deref())
 }
 
-fn validate_alias(alias: &str) -> Result<(), Error> {
+pub(crate) fn validate_alias(alias: &str) -> Result<(), Error> {
     let Some(digits) = alias.strip_prefix("CALLER-") else {
         return Err(Error::InvalidAlias);
     };
