@@ -18,6 +18,7 @@ export default defineConfig({
       '/auth': { target: API_TARGET, bypass: bypassForHtmlNavigation },
       '/providers': { target: API_TARGET, bypass: bypassForHtmlNavigation },
       '/calls': { target: API_TARGET, bypass: bypassForHtmlNavigation },
+      '/live': { target: API_TARGET, ws: true, bypass: bypassForHtmlNavigation },
     },
   },
   test: {

@@ -27,6 +27,7 @@ use uuid::Uuid;
 pub mod actions;
 pub mod auth;
 pub mod export;
+pub mod live_feed;
 pub mod panel_auth;
 pub mod providers;
 
@@ -153,6 +154,7 @@ pub struct AppState {
     controls: ControlRegistry,
     idempotency: Mutex<HashMap<(Uuid, String), (u16, serde_json::Value)>>,
     sessions: panel_auth::PanelAuth,
+    live: live_feed::LiveHub,
 }
 
 impl AppState {
@@ -177,6 +179,7 @@ impl AppState {
             controls: ControlRegistry::new(),
             idempotency: Mutex::new(HashMap::new()),
             sessions: panel_auth::PanelAuth::new(),
+            live: live_feed::LiveHub::new(),
         })
     }
 
@@ -198,6 +201,11 @@ impl AppState {
     /// Panel session cookie store + login failure limiter (T-060).
     pub(crate) fn sessions(&self) -> &panel_auth::PanelAuth {
         &self.sessions
+    }
+
+    /// Live call broadcast hub for panel WebSocket subscribers (T-061).
+    pub fn live(&self) -> &live_feed::LiveHub {
+        &self.live
     }
 
     /// Directory served statically for the panel SPA.
@@ -261,6 +269,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/calls/{call_id}/accept", post(actions::accept))
         .route("/calls/{call_id}/take-message", post(actions::take_message))
         .route("/calls/{call_id}/decline", post(actions::decline))
+        .route("/live/ws", get(live_feed::ws))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,

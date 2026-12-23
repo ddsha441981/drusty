@@ -83,3 +83,60 @@ Authenticated (bearer middleware) `POST` routes steering a live call:
   `tests/auth_session.rs` (gated on `DATABASE_URL`) e2e login/cookie flags/
   session/logout/bearer/rate-limit 429 + `Retry-After`, and static index,
   asset, and deep-link fallback serving.
+
+## Live WS contract (T-061, frozen v1)
+
+`GET /live/ws` (WebSocket upgrade). Auth: the browser sends the
+`drusty_session` cookie automatically; non-browser clients may send
+`Authorization: Bearer <ADMIN_PASSWORD>` instead. Missing/invalid auth is
+rejected with HTTP 401 before the upgrade. The socket is **server-push only**:
+client frames are ignored and a close frame ends the subscription. All frames
+are UTF-8 JSON text tagged by `type`.
+
+| Frame `type` | Payload |
+|---|---|
+| `snapshot` | `{ "calls": [LiveCallView] }` — always the first frame after connect, and re-sent after broadcast lag as a resync |
+| `call_started` | `{ "call": LiveCallView }` |
+| `state_changed` | `{ "call_id": "<uuid>", "state": "greeting\|screening\|conversing\|taking_message\|scheduling\|transferring", "ts": "<RFC3339>" }` |
+| `transcript` | `{ "call_id": "<uuid>", "role": "caller\|assistant\|agent", "text": "<masked text>", "ts": "<RFC3339>" }` |
+| `usage` | `{ "call_id": "<uuid>", "task": "brain", "model": "qwen/qwen3.7-flash", "input_tokens": 120, "output_tokens": 40, "cost_usd": 0.0005, "total_cost_usd": 0.0005, "ts": "<RFC3339>" }` |
+| `call_ended` | `{ "call_id": "<uuid>", "ts": "<RFC3339>" }` |
+
+`LiveCallView`:
+
+```json
+{
+  "call_id": "11111111-1111-4111-8111-111111111111",
+  "call_sid": "CA...",
+  "alias": "CALLER-4",
+  "label": "Family",
+  "masked": "98xxxx3210",
+  "mode": "normal",
+  "state": "greeting",
+  "started_at": "2026-12-23T10:00:00Z",
+  "transcript": [{ "role": "caller", "text": "Hello", "ts": "2026-12-23T10:00:01Z" }],
+  "total_cost_usd": 0.0012
+}
+```
+
+- `label`/`mode` are omitted when unknown; `transcript` is oldest-first and
+  bounded to the latest 200 lines; snapshot calls are sorted oldest start
+  first. Maximum 64 active calls.
+- PII guard: `alias` must be `CALLER-<digits>`; `text`, `label`, and `masked`
+  must not contain a raw 10+ digit run (masked/scrubbed upstream and
+  re-validated by the hub). Fields are bounded (transcript 2048 chars, label
+  64, ids 128) and cost must be finite/non-negative.
+- Actions are **not** WS frames: the Live page keeps calling the T-048 HTTP
+  endpoints `POST /calls/{id}/accept|take-message|decline` with the session
+  cookie. A successful action also publishes `state_changed` (or `call_ended`
+  for a terminal state) on the hub when the call is tracked live, so all
+  connected clients stay in sync.
+- Producer API (in-process, for the session/gateway wiring as pipeline
+  tickets land): `AppState::live()` → `LiveHub::call_started` (typed
+  `NewLiveCall`), `state_changed`, `transcript`, `usage` (`UsageEvent`), and
+  `call_ended`, all returning typed `LiveError` validation errors. The typed
+  contract lives in `crates/admin-api/src/live_feed.rs` (`LiveMessage`,
+  `LiveCallView`, `TranscriptRole`).
+- Test: `tests/live_ws.rs` drives a mock call over a real socket (cookie
+  login, snapshot, transcript stream, two usage events with the total arriving
+  in < 2 s, HTTP Accept → `state_changed`, call end + reconnect snapshot).

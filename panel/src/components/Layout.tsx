@@ -3,6 +3,7 @@ import { logout } from '../api';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', end: true },
+  { to: '/live', label: 'Live', end: false },
   { to: '/calls', label: 'Calls', end: false },
   { to: '/providers', label: 'Providers', end: false },
   { to: '/modes', label: 'Modes', end: false },

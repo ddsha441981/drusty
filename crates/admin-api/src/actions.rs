@@ -108,12 +108,18 @@ async fn execute(state: &AppState, call_id: Uuid, action: CallAction) -> (u16, V
                 "call action handled"
             );
             let events: Vec<&'static str> = result.events.iter().map(event_name).collect();
+            let next_state = state_name(result.state);
+            if result.state.is_terminal() {
+                let _ = state.live().call_ended(call_id);
+            } else {
+                let _ = state.live().state_changed(call_id, next_state);
+            }
             (
                 StatusCode::OK.as_u16(),
                 json!({
                     "action": result.action.as_str(),
                     "status": result.status.as_str(),
-                    "state": state_name(result.state),
+                    "state": next_state,
                     "events": events,
                 }),
             )
