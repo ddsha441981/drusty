@@ -31,3 +31,14 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
 - `AvailabilityConfig` — strict tagged JSON `{"state":"busy"} | {"state":"meeting"} | {"state":"free_after","after":"5 PM"}`; `from_json` rejects unknown/missing fields and states, `validate` requires a short non-empty raw-number-free `after` phrase; `describe()` returns the verbatim status sentence.
 - `render_mode_prompt(mode, availability)` — replaces `{{availability}}` in the system prompt/context card, always injects the verbatim availability line, and appends `AVAILABILITY_HARD_RULE` (ADR-008: config is the only claimable status; refuse anything absent and take a message — never invent excuses).
 - Tests: `cargo test -p policy guard` — fake-clock window tests across IST/UTC/New York/Tokyo boundaries, validation/whitelist notify/effective-policy tests, availability prompt refusal tests and malformed-config rejections.
+
+## Call event bus, outbox consumer and push dispatch (T-047)
+
+- `CallContext { call_sid, alias, label, masked }` — PII-safe context shared by every outbox/bus event; `new` validates call_sid shape, `CALLER-<digits>` alias, bounded label and rejects raw phone-number digit runs in label/masked.
+- `CallEvent` / `CallEventKind` — serializable event (`call_started`, `mode_detected { mode }`, `urgency_alarm { urgency }`, `message_taken`, `transfer_requested`, `call_ended`) with `from_domain(context, &DomainEvent)` mapping.
+- `Outbox` — `append(tenant, event)` inserts into `events_outbox` (kind + JSON payload); `drain_once(limit)` reads undelivered rows in `ts` order with `FOR UPDATE SKIP LOCKED`, marks them delivered in one transaction, logs and skips malformed rows so they cannot poison the queue; `pump(bus, limit)` drains and publishes.
+- `run_outbox_consumer(outbox, bus, interval)` — background loop (default poll `OUTBOX_POLL_INTERVAL` = 100 ms) that logs transient DB errors and keeps running.
+- `EventBus` — `tokio::broadcast` fan-out (`EVENT_CHANNEL_CAPACITY` = 256); `publish`/`subscribe`.
+- `build_notification(event)` — Design copy: `CallStarted` → title `Incoming call`, body `{label} · {alias} · {masked}` (or `{alias} · {masked}`), data `event=call_greeting`, `update=false`; `ModeDetected` → same `call_sid` tag, title `Incoming call — mode: {Mode}`, data `event=mode_detected`, `update=true`, `mode=<canonical>`. Other events emit no push in T-047.
+- `NotificationDispatcher` — sends via `ports::Notify`; logs `notify_sent` with `call_sid`, `update`, `latency_ms` (no PII); `run(rx)` consumes the bus, logs `notify_failed` on adapter errors and keeps going, handles `Lagged`.
+- Tests: `cargo test -p policy events` (unit, fake FCM within 1 s, failure resilience); `cargo test -p policy --test events_db` (Postgres outbox ordering, malformed-row skip, e2e outbox→bus→fake FCM timing; skips without `DATABASE_URL`).
