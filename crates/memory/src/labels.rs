@@ -30,6 +30,8 @@ pub struct ContactLabel {
     pub label: String,
     /// Optional pinned mode config name; `None` falls back to label mapping.
     pub pinned_mode: Option<String>,
+    /// Blacklist intent (spam-marked contact; T-072).
+    pub blocked: bool,
 }
 
 impl ContactLabel {
@@ -54,16 +56,25 @@ impl ContactLabel {
             alias,
             label,
             pinned_mode,
+            blocked: false,
         })
     }
 
-    /// Re-validates this label (and normalizes trimmed fields).
+    /// Sets the blacklist intent flag (T-072 spam marks).
+    pub fn with_blocked(mut self, blocked: bool) -> Self {
+        self.blocked = blocked;
+        self
+    }
+
+    /// Re-validates this label (and normalizes trimmed fields), keeping the
+    /// blacklist intent flag.
     pub fn validated(&self) -> Result<Self, Error> {
-        Self::new(
+        Ok(Self::new(
             self.alias.clone(),
             self.label.clone(),
             self.pinned_mode.as_deref(),
-        )
+        )?
+        .with_blocked(self.blocked))
     }
 }
 
@@ -76,6 +87,8 @@ pub struct LabelLookup {
     pub label: String,
     /// Explicit pinned mode from the contact row, if any.
     pub pinned_mode: Option<String>,
+    /// Blacklist intent (spam-marked contact; T-072).
+    pub blocked: bool,
     /// Effective mode: pinned mode, else deterministic label mapping, else `None`.
     pub mode: Option<String>,
 }
@@ -117,16 +130,18 @@ impl LabelStore {
     ) -> Result<ContactLabel, Error> {
         let entry = entry.validated()?;
         let row = sqlx::query(
-            "INSERT INTO contact_labels (tenant_id, alias, label, pinned_mode) \
-             VALUES ($1, $2, $3, $4) \
+            "INSERT INTO contact_labels (tenant_id, alias, label, pinned_mode, blocked) \
+             VALUES ($1, $2, $3, $4, $5) \
              ON CONFLICT (tenant_id, alias) DO UPDATE \
-             SET label = EXCLUDED.label, pinned_mode = EXCLUDED.pinned_mode \
-             RETURNING alias, label, pinned_mode",
+             SET label = EXCLUDED.label, pinned_mode = EXCLUDED.pinned_mode, \
+                 blocked = EXCLUDED.blocked \
+             RETURNING alias, label, pinned_mode, blocked",
         )
         .bind(tenant.as_uuid())
         .bind(entry.alias.as_str())
         .bind(entry.label.as_str())
         .bind(entry.pinned_mode.as_deref())
+        .bind(entry.blocked)
         .fetch_one(&self.pool)
         .await?;
         label_from_row(&row)
@@ -136,7 +151,7 @@ impl LabelStore {
     pub async fn get(&self, tenant: TenantId, alias: &str) -> Result<Option<ContactLabel>, Error> {
         validate_alias(alias)?;
         let row = sqlx::query(
-            "SELECT alias, label, pinned_mode FROM contact_labels \
+            "SELECT alias, label, pinned_mode, blocked FROM contact_labels \
              WHERE tenant_id = $1 AND alias = $2",
         )
         .bind(tenant.as_uuid())
@@ -149,7 +164,7 @@ impl LabelStore {
     /// Lists all contact labels for a tenant in alias order.
     pub async fn list(&self, tenant: TenantId) -> Result<Vec<ContactLabel>, Error> {
         let rows = sqlx::query(
-            "SELECT alias, label, pinned_mode FROM contact_labels \
+            "SELECT alias, label, pinned_mode, blocked FROM contact_labels \
              WHERE tenant_id = $1 ORDER BY alias ASC",
         )
         .bind(tenant.as_uuid())
@@ -188,6 +203,7 @@ impl LabelStore {
             alias: entry.alias,
             label: entry.label,
             pinned_mode: entry.pinned_mode,
+            blocked: entry.blocked,
             mode,
         }))
     }
@@ -210,15 +226,17 @@ impl LabelStore {
         let mut tx = self.pool.begin().await?;
         for entry in &validated {
             sqlx::query(
-                "INSERT INTO contact_labels (tenant_id, alias, label, pinned_mode) \
-                 VALUES ($1, $2, $3, $4) \
+                "INSERT INTO contact_labels (tenant_id, alias, label, pinned_mode, blocked) \
+                 VALUES ($1, $2, $3, $4, $5) \
                  ON CONFLICT (tenant_id, alias) DO UPDATE \
-                 SET label = EXCLUDED.label, pinned_mode = EXCLUDED.pinned_mode",
+                 SET label = EXCLUDED.label, pinned_mode = EXCLUDED.pinned_mode, \
+                     blocked = EXCLUDED.blocked",
             )
             .bind(tenant.as_uuid())
             .bind(entry.alias.as_str())
             .bind(entry.label.as_str())
             .bind(entry.pinned_mode.as_deref())
+            .bind(entry.blocked)
             .execute(&mut *tx)
             .await?;
         }
@@ -231,7 +249,8 @@ fn label_from_row(row: &PgRow) -> Result<ContactLabel, Error> {
     let alias: String = row.try_get("alias")?;
     let label: String = row.try_get("label")?;
     let pinned_mode: Option<String> = row.try_get("pinned_mode")?;
-    ContactLabel::new(alias, label, pinned_mode.as_deref())
+    let blocked: bool = row.try_get("blocked")?;
+    Ok(ContactLabel::new(alias, label, pinned_mode.as_deref())?.with_blocked(blocked))
 }
 
 pub(crate) fn validate_alias(alias: &str) -> Result<(), Error> {

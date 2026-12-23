@@ -22,4 +22,35 @@
     <string name="error_network">Could not reach the server. Check Tailscale and the URL.</string>
     <string name="error_server">Server rejected the login (HTTP %1$d).</string>
     <string name="error_missing_session">Server did not return a session cookie.</string>
+    <string name="home_contacts_button">Contacts</string>
+    <string name="contacts_title">Contacts</string>
+    <string name="contacts_back">Back</string>
+    <string name="contacts_privacy_note">Labels sync to your server as vault aliases. Numbers stay on your phone after the first mapping.</string>
+    <string name="contacts_permission_rationale">Drusty reads your contacts on this phone to label callers. Only labeled contacts sync, and numbers stay on the device after the first vault mapping.</string>
+    <string name="contacts_permission_button">Allow contacts access</string>
+    <string name="contacts_sync_button">Sync labels</string>
+    <string name="contacts_syncing">Syncing…</string>
+    <plurals name="contacts_synced">
+        <item quantity="one">Synced %1$d contact</item>
+        <item quantity="other">Synced %1$d contacts</item>
+    </plurals>
+    <string name="contacts_pending_sync">Changes not synced yet.</string>
+    <string name="contacts_empty">No contacts with a phone number found.</string>
+    <string name="contacts_unlabeled">No label</string>
+    <string name="contacts_blocked_label">%1$s · blocked</string>
+    <string name="contacts_alias">Vault alias: %1$s</string>
+    <string name="contacts_alias_synced">Vault alias: %1$s · synced</string>
+    <string name="contacts_edit_title">Label contact</string>
+    <string name="contacts_label_heading">Label</string>
+    <string name="contacts_pinned_heading">Pinned mode</string>
+    <string name="contacts_pinned_auto">Auto (from label)</string>
+    <string name="contacts_spam_note">Spam contacts are marked blocked (blacklist intent).</string>
+    <string name="contacts_save">Save</string>
+    <string name="contacts_cancel">Cancel</string>
+    <string name="error_contacts_permission">Contacts permission is required to label callers. Enable it in system settings.</string>
+    <string name="error_contacts_unauthorized">Session expired. Log in again.</string>
+    <string name="error_contacts_invalid_url">That doesn\'t look like a valid server URL.</string>
+    <string name="error_contacts_network">Could not reach the server. Check Tailscale and the URL.</string>
+    <string name="error_contacts_load_failed">Could not read contacts.</string>
+    <string name="error_contacts_server">Server rejected the sync (HTTP %1$d).</string>
 </resources>

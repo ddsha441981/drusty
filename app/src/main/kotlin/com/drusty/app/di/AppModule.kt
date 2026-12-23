@@ -1,10 +1,18 @@
 package com.drusty.app.di
 
+import com.drusty.app.data.AndroidContactsSource
 import com.drusty.app.data.AuthApi
 import com.drusty.app.data.AuthRepository
+import com.drusty.app.data.ContactsApi
+import com.drusty.app.data.ContactsRepository
+import com.drusty.app.data.ContactsSource
+import com.drusty.app.data.ContactsStore
 import com.drusty.app.data.DefaultAuthRepository
+import com.drusty.app.data.DefaultContactsRepository
+import com.drusty.app.data.PrefsContactsStore
 import com.drusty.app.data.PrefsSessionStore
 import com.drusty.app.data.SessionStore
+import com.drusty.app.ui.contacts.ContactsViewModel
 import com.drusty.app.ui.login.LoginViewModel
 import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
@@ -29,5 +37,10 @@ val appModule =
         single<SessionStore> { PrefsSessionStore(androidContext()) }
         single { AuthApi(get()) }
         single<AuthRepository> { DefaultAuthRepository(get(), get()) }
+        single<ContactsSource> { AndroidContactsSource(androidContext()) }
+        single<ContactsStore> { PrefsContactsStore(androidContext()) }
+        single { ContactsApi(get()) }
+        single<ContactsRepository> { DefaultContactsRepository(get(), get(), get(), get()) }
         viewModel { LoginViewModel(get()) }
+        viewModel { ContactsViewModel(get()) }
     }
