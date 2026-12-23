@@ -1,4 +1,4 @@
-## Unreleased ([d5baa11..ab95bf5](https://github.com/ddsha441981/drusty/compare/d5baa11..ab95bf5))
+## Unreleased ([d5baa11..e15014a](https://github.com/ddsha441981/drusty/compare/d5baa11..e15014a))
 #### CI
 - **(actions)** mark T-003 done after CI verification [T-003] - ([cfc596d](https://github.com/ddsha441981/drusty/commit/cfc596d438c169ab9d2f64c32c1c3ccac4e7d84e)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(actions)** grant pull-requests read scope for gitleaks on PRs [T-003] - ([3b159c5](https://github.com/ddsha441981/drusty/commit/3b159c5dc217794e5efccf378fe93e2d7d383db9)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -9,6 +9,7 @@
 - **(build)** mark T-002 done after QA pass [T-002] - ([1fc1fbc](https://github.com/ddsha441981/drusty/commit/1fc1fbce8d897bdcee67f72a33844338c8e1167d)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(build)** pin toolchain and configure fmt/clippy/deny gates [T-002] - ([42acf42](https://github.com/ddsha441981/drusty/commit/42acf4243ce67a2e7a0cbc2cd3046d3afd7f79b9)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(domain-core)** mark T-013 done after QA pass [T-013] - ([438f4d2](https://github.com/ddsha441981/drusty/commit/438f4d2f576ca8bc9f035abe3227ff8a71f135a4)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(gateway)** mark T-034 done after QA pass [T-034] - ([e15014a](https://github.com/ddsha441981/drusty/commit/e15014a7ba0eab4bce62921b789d970285b86902)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** mark T-023 done after QA pass [T-023] - ([abfe64b](https://github.com/ddsha441981/drusty/commit/abfe64b52aa78be4d7b36dd6a52de8c8a63b3b68)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** mark T-015 done after QA pass [T-015] - ([d732fdd](https://github.com/ddsha441981/drusty/commit/d732fdd000a10da987286376eedff93b4aad421d)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** mark T-011 done after QA pass [T-011] - ([0dd1566](https://github.com/ddsha441981/drusty/commit/0dd1566bf8546d9e397cbf154fe12ae0cb5a2dab)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -30,6 +31,7 @@
 - **(workspace)** add core purity grep gate script [T-001] - ([6c6639b](https://github.com/ddsha441981/drusty/commit/6c6639bbe82f394c7499e902ee05914aaf785a46)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** scaffold cargo workspace with crate skeletons [T-001] - ([f036f5e](https://github.com/ddsha441981/drusty/commit/f036f5efe5ad2fbb0d7868900f8b350e11b12263)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Documentation
+- **(changelog)** regenerate from conventional commits [T-033] - ([0b10773](https://github.com/ddsha441981/drusty/commit/0b10773fd50669260193ced45314559a09cc659e)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-023] - ([34d1abc](https://github.com/ddsha441981/drusty/commit/34d1abc4d6b346739896d5d6aa1e8c035c13f182)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-022] - ([bf9cde7](https://github.com/ddsha441981/drusty/commit/bf9cde7e236ba6ddbea331cb2b96bf035526af5b)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-021] - ([02b6242](https://github.com/ddsha441981/drusty/commit/02b6242d67e8a6e649622045634bc0d4d482327c)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -54,6 +56,7 @@
 - **(adapters-twilio)** dial app identity voip leg with owner loop-guard [T-014] - ([a062bb3](https://github.com/ddsha441981/drusty/commit/a062bb3e85dea03c6d0bfc7a4676ebf9e2cdf020)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(admin-api)** providers rest api with masked keys and hot-reload [T-022] - ([41ec8bd](https://github.com/ddsha441981/drusty/commit/41ec8bdf1f3e699ddff123c9fcdace23c78f436a)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(domain-core)** total call-session state machine with events [T-013] - ([9a1d2df](https://github.com/ddsha441981/drusty/commit/9a1d2dfc9e89b35465dbb90b6e4b995176412803)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(gateway)** tokenize caller number at call start [T-034] - ([025d6c1](https://github.com/ddsha441981/drusty/commit/025d6c1b933dd80a60642ff29595f73d7927aebc)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** mid-call provider swap at sentence boundary with filler masking [T-023] - ([c934b30](https://github.com/ddsha441981/drusty/commit/c934b30bfdb41d01c499dbf748e6bf0245e0cc39)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** failsafe fallback twiml and latency watchdog stub [T-015] - ([3145dc6](https://github.com/ddsha441981/drusty/commit/3145dc6f8a4d5c05e06ee1aadadf6db04b026ef9)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** two-way echo bot over media streams [T-012] - ([32cdb64](https://github.com/ddsha441981/drusty/commit/32cdb64e8051cc9f3c138ea70309f148f939083a)) - [@ddsha441981](https://github.com/ddsha441981)
