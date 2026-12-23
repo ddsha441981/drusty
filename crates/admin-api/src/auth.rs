@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use axum::extract::{Request, State};
 use axum::http::header::AUTHORIZATION;
+use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -24,12 +25,7 @@ pub(crate) async fn require_auth(
     next: Next,
 ) -> Response {
     let expected = state.config.admin_password();
-    let provided = request
-        .headers()
-        .get(AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "));
-    if !authorized(expected, provided) {
+    if !headers_authorized(request.headers(), expected) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({ "error": "unauthorized" })),
@@ -37,6 +33,16 @@ pub(crate) async fn require_auth(
             .into_response();
     }
     next.run(request).await
+}
+
+/// Checks the `Authorization: Bearer` header against the configured password
+/// (constant-time, fail-closed). Used by optional-auth owner export.
+pub(crate) fn headers_authorized(headers: &HeaderMap, expected: &str) -> bool {
+    let provided = headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "));
+    authorized(expected, provided)
 }
 
 /// Checks a presented bearer token against the configured password; an empty
