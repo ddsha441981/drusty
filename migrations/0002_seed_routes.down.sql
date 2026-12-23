@@ -1,0 +1,14 @@
+-- 0002_seed_routes.down.sql — remove the T-020 seed rows (personal tenant).
+DELETE FROM routes
+WHERE tenant_id = '00000000-0000-0000-0000-000000000001'
+  AND provider_id IN (
+      '00000000-0000-0000-0000-000000000101',
+      '00000000-0000-0000-0000-000000000102'
+  );
+
+DELETE FROM providers
+WHERE tenant_id = '00000000-0000-0000-0000-000000000001'
+  AND id IN (
+      '00000000-0000-0000-0000-000000000101',
+      '00000000-0000-0000-0000-000000000102'
+  );

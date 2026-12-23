@@ -2,6 +2,7 @@
 //! encrypted key vault and usage metering.
 
 pub mod breaker;
+pub mod degrade;
 pub mod openai;
 pub mod pool;
 pub mod sse;

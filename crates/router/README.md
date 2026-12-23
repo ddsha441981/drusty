@@ -97,3 +97,26 @@ Adapter `router::openai::Client` (F-13, `references/verified-facts.md`):
 - Tests: unit state-transition tests (threshold, cooldown boundary, single
   probe, probe success/failure, bounded log) + chaos scenario
   `chaos_open_breaker_skips_provider_for_cooldown_window`.
+
+## Task routes + degradation ladder (T-020)
+
+- `migrations/0002_seed_routes.{up,down}.sql`: seeds providers `openrouter`
+  (`https://openrouter.ai/api/v1`, F-14) and `ollama`
+  (`http://localhost:11434/v1`, F-14) plus routes for
+  `Task::{Brain, Classify, Summary, Embed}` on the personal tenant
+  (`brain`/`classify`/`summary`: level 1 cloud model, level 2 local model;
+  `embed`: level 1 local `nomic-embed-text`). No keys are seeded.
+- `router::degrade`: `Tier { level, budget: BudgetClass::{Paid, Free} }`,
+  ordered `Ladder`, per-task `LadderConfig` (defaults mirror the seed routes),
+  and `BudgetFlags { allow_paid }`. `Ladder::select(candidates, health, budget)`
+  walks tiers best-first, skipping unhealthy providers (via `HealthFilter`) and
+  `Paid` tiers when `allow_paid` is false; returns `None` when nothing usable
+  remains (upstream `LocalFallback`).
+- `router::pool::RouteStore`: hot-reloadable route snapshot for one tenant +
+  task over a `tokio::sync::watch` channel — `load`, `current`, `reload` (DB
+  re-read + notify), `subscribe`. A route row edit + `reload()` updates the
+  next selection without restart; T-022 mutations call `reload`.
+- Tests: `degrade` unit tests (unhealthy tier skipped, budget flag honored,
+  per-task config); `tests/ladder_db.rs` (gated on `DATABASE_URL`): seed
+  coverage for all four tasks + default ladder picks the expected models, and
+  route edit → `reload()` → watch notification → next selection changed.

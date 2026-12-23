@@ -8,8 +8,11 @@
 //! 3. `level` ascending (route chain tier),
 //! 4. `provider_id` ascending (deterministic tie-break).
 
+use std::sync::Arc;
+
 use ports::Task;
 use sqlx::{PgPool, Row};
+use tokio::sync::watch;
 use uuid::Uuid;
 
 /// Typed pool errors.
@@ -111,6 +114,50 @@ pub async fn load_routes(
     }
     order_entries(&mut entries);
     Ok(entries)
+}
+
+/// Hot-reloadable route snapshot for one tenant + task (T-020).
+///
+/// `current()` hands out an `Arc` snapshot; `reload()` re-reads the `routes`
+/// table and notifies `subscribe()` receivers, so route edits apply without
+/// a restart (T-022 mutations call `reload`).
+pub struct RouteStore {
+    pool: PgPool,
+    tenant_id: Uuid,
+    task: Task,
+    sender: watch::Sender<Arc<Vec<RouteEntry>>>,
+}
+
+impl RouteStore {
+    /// Loads the initial route snapshot and opens a watch channel.
+    pub async fn load(pool: PgPool, tenant_id: Uuid, task: Task) -> Result<Self, Error> {
+        let entries = load_routes(&pool, tenant_id, task).await?;
+        let (sender, _receiver) = watch::channel(Arc::new(entries));
+        Ok(Self {
+            pool,
+            tenant_id,
+            task,
+            sender,
+        })
+    }
+
+    /// Current ordered route snapshot.
+    pub fn current(&self) -> Arc<Vec<RouteEntry>> {
+        self.sender.borrow().clone()
+    }
+
+    /// Re-reads routes from the DB, notifies subscribers, returns the new
+    /// snapshot.
+    pub async fn reload(&self) -> Result<Arc<Vec<RouteEntry>>, Error> {
+        let entries = Arc::new(load_routes(&self.pool, self.tenant_id, self.task).await?);
+        let _ = self.sender.send_replace(entries.clone());
+        Ok(entries)
+    }
+
+    /// Subscribes to route snapshot changes.
+    pub fn subscribe(&self) -> watch::Receiver<Arc<Vec<RouteEntry>>> {
+        self.sender.subscribe()
+    }
 }
 
 #[cfg(test)]
