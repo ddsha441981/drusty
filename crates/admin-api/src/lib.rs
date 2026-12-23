@@ -19,6 +19,7 @@ use ports::notify::Notify;
 use ports::pii_vault::PiiVault;
 use ports::Task;
 use router::budget::{Config as BudgetConfig, Store as BudgetStore};
+use router::drain::{Config as DrainConfig, Tracker as DrainTracker};
 use router::enforce::Tracker;
 use router::pool::{RouteEntry, RouteStore};
 use router::vault::{KeyStore, MasterKey};
@@ -32,6 +33,7 @@ pub mod auth;
 pub mod budgets;
 pub mod calls;
 pub mod digests;
+pub mod drain_job;
 pub mod export;
 pub mod feedback;
 pub mod live_feed;
@@ -75,6 +77,9 @@ pub enum Error {
     /// HTTP client construction or request failed.
     #[error("http client error")]
     Http(#[from] reqwest::Error),
+    /// Key drain config is invalid (unknown timezone or reset hour).
+    #[error("key drain config error")]
+    Drain(#[from] router::drain::Error),
 }
 
 /// Admin API runtime configuration.
@@ -84,6 +89,7 @@ pub struct Config {
     tenant_id: Uuid,
     ping_timeout: Duration,
     panel_dir: PathBuf,
+    drain: DrainConfig,
 }
 
 impl fmt::Debug for Config {
@@ -93,6 +99,7 @@ impl fmt::Debug for Config {
             .field("tenant_id", &self.tenant_id)
             .field("ping_timeout", &self.ping_timeout)
             .field("panel_dir", &self.panel_dir)
+            .field("drain", &self.drain)
             .finish()
     }
 }
@@ -105,6 +112,7 @@ impl Config {
             tenant_id,
             ping_timeout: DEFAULT_PING_TIMEOUT,
             panel_dir: PathBuf::from("panel/dist"),
+            drain: DrainConfig::default(),
         }
     }
 
@@ -126,6 +134,12 @@ impl Config {
         &self.panel_dir
     }
 
+    /// Overrides the per-key predictive drain rules (T-078).
+    pub fn with_drain_config(mut self, drain: DrainConfig) -> Self {
+        self.drain = drain;
+        self
+    }
+
     /// Loads `ADMIN_PASSWORD` from the environment for the personal tenant.
     pub fn from_env() -> Result<Self, Error> {
         let password = std::env::var("ADMIN_PASSWORD")
@@ -138,6 +152,14 @@ impl Config {
             let trimmed = dir.trim();
             if !trimmed.is_empty() {
                 config = config.with_panel_dir(trimmed);
+            }
+        }
+        if let Ok(raw) = std::env::var("KEY_DRAIN_CONFIG") {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                let parsed: DrainConfig = serde_json::from_str(trimmed)
+                    .map_err(|_| Error::Config("KEY_DRAIN_CONFIG is not valid JSON"))?;
+                config = config.with_drain_config(parsed);
             }
         }
         Ok(config)
@@ -169,6 +191,7 @@ pub struct AppState {
     modes: ModeRegistry,
     budgets: BudgetStore,
     tracker: Tracker,
+    drain: Arc<DrainTracker>,
     http: reqwest::Client,
     pii: Option<Arc<dyn PiiVault>>,
     notify: Option<Arc<dyn Notify>>,
@@ -194,6 +217,7 @@ impl AppState {
             BudgetStore::from_db(&pool, ports::pii_vault::TenantId::new(config.tenant_id()))
                 .await?;
         let tracker = Tracker::new(pool.clone());
+        let drain = Arc::new(DrainTracker::new(config.drain.clone())?);
         let http = reqwest::Client::builder()
             .timeout(config.ping_timeout())
             .build()?;
@@ -205,6 +229,7 @@ impl AppState {
             modes,
             budgets,
             tracker,
+            drain,
             http,
             pii: None,
             notify: None,
@@ -279,6 +304,16 @@ impl AppState {
     /// Budget enforcement tracker shared with the completion path (T-077).
     pub fn budget_tracker(&self) -> &Tracker {
         &self.tracker
+    }
+
+    /// Predictive key drain tracker shared with the completion path (T-078).
+    pub fn drain_tracker(&self) -> &DrainTracker {
+        &self.drain
+    }
+
+    /// Shared handle for spawning the quota reset scheduler (T-078).
+    pub fn drain_handle(&self) -> Arc<DrainTracker> {
+        Arc::clone(&self.drain)
     }
 
     /// Registry of live call control channels used by the action endpoints.

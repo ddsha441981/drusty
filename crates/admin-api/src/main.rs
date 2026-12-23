@@ -100,6 +100,8 @@ async fn main() {
         state.clone(),
         retention_config,
     ));
+    // T-078: quota-reset scheduler re-enables keys at their daily reset hour.
+    tokio::spawn(admin_api::drain_job::run_scheduler(state.drain_handle()));
     // T-055: shared outbox consumer + post-call summary worker. The consumer
     // drains `events_outbox` onto the in-process bus; the summary job reacts
     // to `call_ended` events off the request path.

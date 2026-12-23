@@ -17,6 +17,7 @@ base64 = "0.22"
 bytes = "1"
 futures-core = "0.3"
 futures-util = "0.3"
+jiff = { version = "1", features = ["serde"] }
 ports = { version = "0.1", path = "../ports" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
 serde = { version = "1", features = ["derive"] }
