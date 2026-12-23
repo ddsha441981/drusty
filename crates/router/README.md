@@ -50,3 +50,28 @@ Adapter `router::openai::Client` (F-13, `references/verified-facts.md`):
   path (request shape, token order, `[DONE]` stop, first token < 500 ms), the
   full error matrix, slow-header timeout, truncated-stream drop, malformed
   SSE, and clean `[DONE]` end.
+
+## Provider pool + FallbackChain (T-018)
+
+- `router::pool::RouteEntry` — one `routes` row joined with its provider
+  metadata (`provider_id`, `provider_name`, `base_url`, `model`,
+  `temperature` from `params->>'temperature'`, `level`, `priority`, `weight`);
+  never carries key material.
+- `pool::load_routes(pool, tenant_id, task)` — tenant-scoped query for enabled
+  providers, then ordered by `priority` asc → `weight` desc → `level` asc →
+  `provider_id` asc (`pool::order_entries`).
+- Breaker-aware placeholder: `HealthFilter` trait + `AllowAll` default;
+  `pool::select(entries, health)` filters rejected providers preserving order.
+  T-019 plugs the circuit breaker in as a `HealthFilter`.
+- `router::strategy::Strategy` trait + `FallbackChain` impl: iterates
+  candidates in order, shapes each `BrainRequest` from its `RouteEntry`
+  (`model`, `temperature`), and returns the first opened `TokenStream`.
+  `strategy::failover_on(&BrainError)` matrix: every error class
+  (`RateLimited`, `AuthFailed`, `BudgetExceeded`, `ServerError`, `Timeout`,
+  `StreamDropped`) moves to the next candidate; when all fail (or no
+  candidates) returns `strategy::Error::LocalFallback`.
+- `tests/chaos.rs`: 429 → backup serves; error matrix across all six classes;
+  all fail → `LocalFallback`; priority/weight/level ordering with health
+  filter skip. `tests/pool_db.rs` (runs when `DATABASE_URL` is set): tenant,
+  task, disabled-provider filtering and failover order against `routes` +
+  `providers`.
