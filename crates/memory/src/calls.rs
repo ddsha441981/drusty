@@ -313,6 +313,28 @@ pub async fn call_by_sid(
     }
 }
 
+/// Fetches one call row by its id for a tenant (T-058 feedback lookup).
+pub async fn call_by_id(
+    pool: &PgPool,
+    tenant: TenantId,
+    call_id: Uuid,
+) -> Result<Option<CallRecord>, Error> {
+    let row = sqlx::query(
+        "SELECT id, call_sid, alias, mode, flow, started_at::text AS started_at, \
+                ended_at::text AS ended_at, consent_note, urgency_max, summary, \
+                action_items::text AS action_items \
+         FROM calls WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant.as_uuid())
+    .bind(call_id)
+    .fetch_optional(pool)
+    .await?;
+    match row {
+        Some(row) => Ok(Some(call_from_row(&row)?)),
+        None => Ok(None),
+    }
+}
+
 fn validate_call_end(end: &CallEnd) -> Result<(), Error> {
     let call_sid = end.call_sid.trim();
     if call_sid.is_empty()

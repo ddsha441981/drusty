@@ -79,3 +79,24 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
   read (`persist_session_end`, `list_recent`, `recent_for_alias`, `call_by_sid`).
 - Tests: `cargo test -p memory summaries` (parse/normalize/reject, prompt
   truncation) and `cargo test -p memory --test calls_db` with `DATABASE_URL`.
+
+## Feedback storage & outcome stats (T-058)
+
+- Migration `0007_call_feedback`: `call_feedback` table (`tenant_id NOT NULL`,
+  `UNIQUE (tenant_id, call_id)`, `rating CHECK IN ('up','down')`, RLS
+  `tenant_isolation`, index `(tenant_id, mode, prompt_version)`).
+- `memory::feedback` — `Rating { Up, Down }` (`as_str` / `parse` = `up|down`),
+  `save_rating(pool, tenant, call_id, prompt_version, rating)` upserts the
+  single row per call (mode taken from the `calls` row; unknown call →
+  `Error::CallNotFound`; re-rating overwrites rating/version), and
+  `outcome_stats(pool, tenant)` returns `OutcomeStats { modes, monthly }`:
+  - `ModeOutcome { mode, prompt_version, up, down, total, up_rate_bps }` —
+    buckets grouped by `(mode, prompt_version)` sorted by mode then version;
+    `up_rate_bps` is half-up basis points (10 000 = 100%, 0 when total is 0).
+  - `MonthlyOutcome { month, up, down, total }` — UTC `YYYY-MM` rollup grouped
+    by `created_at`, oldest first.
+- `call_by_id(pool, tenant, call_id)` — lookup helper used by the feedback
+  endpoint.
+- Tests: unit math in `crates/memory/src/feedback.rs`; `cargo test -p memory
+  --test feedback_db` (skips without `DATABASE_URL`) covers upsert, re-rating,
+  version-key buckets, monthly rollup, CallNotFound and tenant isolation.

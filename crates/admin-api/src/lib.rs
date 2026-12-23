@@ -27,6 +27,7 @@ use uuid::Uuid;
 pub mod actions;
 pub mod auth;
 pub mod export;
+pub mod feedback;
 pub mod live_feed;
 pub mod panel_auth;
 pub mod providers;
@@ -280,6 +281,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/calls/{call_id}/accept", post(actions::accept))
         .route("/calls/{call_id}/take-message", post(actions::take_message))
         .route("/calls/{call_id}/decline", post(actions::decline))
+        .route("/calls/{call_id}/feedback", post(feedback::submit))
+        .route("/feedback/stats", get(feedback::stats))
         .route("/live/ws", get(live_feed::ws))
         .layer(middleware::from_fn_with_state(
             state.clone(),

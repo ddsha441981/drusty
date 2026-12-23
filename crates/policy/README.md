@@ -57,3 +57,16 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
 - `ussd_actions(toggle, forwarding_number) -> Result<Vec<UssdAction>, UssdError>` — ordered helper stub for the app (T-073): always `##002#` cancel-all first, then `*21*<number>#` (ON) or `*61*<number>#` + `*67*<number>#` (OFF). Number = optional `+` + 6–15 ASCII digits.
 - Notification copy: `build_notification_for(event, toggle)` / `NotificationDispatcher::with_toggle` — ON keeps `Incoming call`; OFF uses `Missed call — AI answering` (greeting) and `Missed call — mode: {Mode}` (mode update); every payload carries `direct=on|off`. PII-safe as before.
 - Tests: `cargo test -p policy flow` and `cargo test -p policy events`.
+
+## Prompt version key (T-058)
+
+- `prompt_version(system_prompt, context_card)` — stable 16-hex FNV-1a 64 key
+  over the prompt text (`system_prompt` + unit separator + `context_card`).
+  Feedback stats are keyed by this version, so editing either prompt field
+  yields a new key while voice/rate/policy edits keep the same key.
+  `prompt_version("", "")` is the sentinel for a call whose mode has no config
+  row.
+- `ModeConfig::prompt_version(&self)` — convenience wrapper over the config's
+  prompt fields.
+- Tests: `cargo test -p policy --lib modes` (key stability, change on prompt /
+  context-card edit, unchanged on non-prompt edits).

@@ -289,6 +289,34 @@ impl ModeConfig {
     pub fn kind(&self) -> Option<ModeKind> {
         ModeKind::from_name(&self.name)
     }
+
+    /// Stable prompt version key for this config (T-058): changes whenever
+    /// the prompt text (`system_prompt` or `context_card`) changes.
+    pub fn prompt_version(&self) -> String {
+        prompt_version(&self.system_prompt, &self.context_card)
+    }
+}
+
+const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+/// Stable prompt version key: 16 lowercase hex chars of FNV-1a 64 over the
+/// prompt text (`system_prompt`, unit separator, `context_card`).
+///
+/// Feedback stats are keyed by this version (T-058), so editing either
+/// prompt field yields a new key while voice/rate/policy edits do not.
+/// `prompt_version("", "")` is the sentinel for a call whose mode has no
+/// config row (valid configs always have non-empty prompts).
+pub fn prompt_version(system_prompt: &str, context_card: &str) -> String {
+    let mut hash = FNV_OFFSET_BASIS;
+    let parts = [system_prompt.as_bytes(), &[0x1f], context_card.as_bytes()];
+    for chunk in parts {
+        for byte in chunk {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
+    }
+    format!("{hash:016x}")
 }
 
 fn validate_required(field: &'static str, value: &str, max_chars: usize) -> Result<(), ModeError> {
@@ -695,5 +723,44 @@ mod tests {
                 Some("v2")
             );
         }
+    }
+    #[test]
+    fn prompt_version_changes_only_when_prompt_text_changes() {
+        let base = config("normal", "prompt v1");
+        let version = base.prompt_version();
+        assert_eq!(version, prompt_version("prompt v1", &base.context_card));
+        assert_eq!(version.len(), 16);
+        assert!(version.chars().all(|ch| ch.is_ascii_hexdigit()));
+        // Same prompt text → same key (deterministic across instances).
+        assert_eq!(config("normal", "prompt v1").prompt_version(), version);
+
+        let mut prompt_changed = config("normal", "prompt v2");
+        assert_ne!(prompt_changed.prompt_version(), version);
+
+        let mut card_changed = config("normal", "prompt v1");
+        card_changed.context_card = "Different card.".to_owned();
+        assert_ne!(card_changed.prompt_version(), version);
+        // Same system prompt but different context card is a different key,
+        // so swapping the card back restores the original key.
+        assert_eq!(
+            prompt_version("prompt v1", &base.context_card),
+            base.prompt_version()
+        );
+
+        // Non-prompt edits keep the version key stable.
+        prompt_changed.voice = "english-formal".to_owned();
+        prompt_changed.rate = 1.25;
+        prompt_changed.language_mix = LanguageMix::English;
+        prompt_changed.policy.take_message = false;
+        assert_ne!(prompt_changed.prompt_version(), version);
+        let mut same_prompt = config("normal", "prompt v1");
+        same_prompt.voice = "english-formal".to_owned();
+        same_prompt.rate = 1.25;
+        same_prompt.language_mix = LanguageMix::English;
+        same_prompt.policy.take_message = false;
+        assert_eq!(same_prompt.prompt_version(), version);
+
+        // Sentinel for a mode with no config row.
+        assert_ne!(prompt_version("", ""), version);
     }
 }

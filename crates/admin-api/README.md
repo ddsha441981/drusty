@@ -179,3 +179,22 @@ binary (the binary now spawns the T-047 `policy::run_outbox_consumer` onto an
   metered); idempotent repeat; 3×500 exhausts retries with a typed
   `JobError::Provider`, stores nothing, and logs `summary_stored` with
   `latency_ms`.
+
+## Feedback endpoints (T-058)
+
+- `POST /calls/{call_id}/feedback` (bearer / panel session auth) — body
+  `{"rating":"up"|"down"}`. Resolves the call's mode prompt version via
+  `policy::prompt_version` over the tenant's `modes` row (missing row → the
+  `prompt_version("", "")` sentinel) and upserts the rating through
+  `memory::save_rating`. Responses: `200 {"call_id","mode","prompt_version",
+  "rating"}`, `400 {"error":"invalid rating"}`, `404 {"error":"call not
+  found"}`. Logs `feedback_saved` (`call_id`, `mode`, `prompt_version`,
+  `rating` — no PII).
+- `GET /feedback/stats` (auth) — `memory::outcome_stats` as JSON:
+  `{"modes":[{"mode","prompt_version","up","down","total","up_rate_bps"}],
+  "monthly":[{"month":"YYYY-MM","up","down","total"}]}`.
+- Tests: `cargo test -p admin-api --test feedback_db` (gated on
+  `DATABASE_URL`): auth on both endpoints, invalid rating 400, unknown call
+  404, rating stored under prompt version A, mode prompt edit → new version
+  key B, missing mode row → sentinel key, re-rating refiles under the current
+  version, stats buckets + monthly rollup asserted.

@@ -20,14 +20,19 @@ use thiserror::Error;
 use uuid::Uuid;
 
 pub mod calls;
+pub mod feedback;
 pub mod labels;
 pub mod summaries;
 
 pub use calls::{
-    call_by_sid, call_transcripts, list_recent, persist_session_end, recent_for_alias,
+    call_by_id, call_by_sid, call_transcripts, list_recent, persist_session_end, recent_for_alias,
     search_transcripts, CallEnd, CallRecord, TranscriptEntry, TranscriptHit,
     MAX_CONSENT_NOTE_CHARS, MAX_QUERY_LIMIT, MAX_SEARCH_QUERY_CHARS, MAX_TRANSCRIPT_CHARS,
     MAX_URGENCY,
+};
+pub use feedback::{
+    outcome_stats, save_rating, ModeOutcome, MonthlyOutcome, OutcomeStats, Rating, StoredRating,
+    MAX_UP_RATE_BPS,
 };
 pub use labels::{mode_for_label, ContactLabel, LabelLookup, LabelStore};
 pub use summaries::{
