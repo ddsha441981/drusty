@@ -32,12 +32,13 @@ pub use flow::{
     USSD_FORWARD_NO_ANSWER_PREFIX,
 };
 pub use guard::{
-    render_mode_prompt, AvailabilityConfig, NightGuardConfig, NightGuardError,
-    NightGuardNotification, NightGuardOutcome, AVAILABILITY_HARD_RULE,
+    render_mode_prompt, render_mode_prompt_with_history, AvailabilityConfig, NightGuardConfig,
+    NightGuardError, NightGuardNotification, NightGuardOutcome, AVAILABILITY_HARD_RULE,
 };
 pub use modes::{
     load_configs, next_change, prompt_version, DetailSharing, LanguageMix, ModeConfig, ModeError,
-    ModeKind, ModePolicy, ModeRegistry, ModeSnapshot, TransferMode,
+    ModeKind, ModePolicy, ModeRegistry, ModeSnapshot, TransferMode, DEFAULT_CALLER_MEMORY_DEPTH,
+    MAX_CALLER_MEMORY_DEPTH,
 };
 pub use tools::{
     check_policy, tool_schema, ActionEvent, ActionLayer, ActionOutcome, NotifyKind, SchemaError,
