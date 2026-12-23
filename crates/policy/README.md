@@ -42,3 +42,10 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
 - `build_notification(event)` — Design copy: `CallStarted` → title `Incoming call`, body `{label} · {alias} · {masked}` (or `{alias} · {masked}`), data `event=call_greeting`, `update=false`; `ModeDetected` → same `call_sid` tag, title `Incoming call — mode: {Mode}`, data `event=mode_detected`, `update=true`, `mode=<canonical>`. Other events emit no push in T-047.
 - `NotificationDispatcher` — sends via `ports::Notify`; logs `notify_sent` with `call_sid`, `update`, `latency_ms` (no PII); `run(rx)` consumes the bus, logs `notify_failed` on adapter errors and keeps going, handles `Lagged`.
 - Tests: `cargo test -p policy events` (unit, fake FCM within 1 s, failure resilience); `cargo test -p policy --test events_db` (Postgres outbox ordering, malformed-row skip, e2e outbox→bus→fake FCM timing; skips without `DATABASE_URL`).
+
+## Call action control channel (T-048)
+
+- `CallAction { Accept, TakeMessage, Decline }` (`as_str` = `accept|take-message|decline`), `ActionStatus { Applied, Duplicate }`, `ActionResult { action, status, state, events }`.
+- `ControlledSession` wraps `domain_core::CallSession` with action guards and idempotency flags: Accept promotes Conversing → Transferring (+`transfer_requested`) and is `Duplicate` when already accepted; TakeMessage promotes Conversing → TakingMessage and is `Duplicate` in TakingMessage; Decline ends the call (`call_ended`). Invalid states (Ended, Scheduling, Transferring for take-message, …) return `ControlError::InvalidState`.
+- `ControlChannel` / `ControlSender` / `ControlRegistry`: bounded `mpsc::channel(CONTROL_CAPACITY = 16)` of `ControlRequest { action, reply }`; `ControlChannel::serve(&mut ControlledSession)` slots into the session `tokio::select!` loop (returns `false` when closed); `ControlSender::send` waits up to `ACTION_TIMEOUT` (2 s) and returns `ControlError::{NotRegistered, Closed, Timeout, InvalidState}`. `ControlRegistry` maps `call_sid → ControlSender` (`register`, `sender`, `unregister`, `dispatch`).
+- Tests: `cargo test -p policy actions` (invalid-state guards, double-accept/duplicate, select! loop, closed sender).

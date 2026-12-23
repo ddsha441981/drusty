@@ -7,8 +7,10 @@ name = "admin-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "domain-core",
  "memory",
  "pii-guard",
+ "policy",
  "ports",
  "reqwest",
  "router",

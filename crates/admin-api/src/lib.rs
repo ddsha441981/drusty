@@ -6,13 +6,14 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{get, post};
 use axum::Router;
+use policy::ControlRegistry;
 use ports::pii_vault::PiiVault;
 use ports::Task;
 use router::pool::{RouteEntry, RouteStore};
@@ -21,6 +22,7 @@ use sqlx::PgPool;
 use tokio::sync::watch;
 use uuid::Uuid;
 
+pub mod actions;
 pub mod auth;
 pub mod export;
 pub mod providers;
@@ -123,6 +125,8 @@ pub struct AppState {
     routes: HashMap<Task, RouteStore>,
     http: reqwest::Client,
     pii: Option<Arc<dyn PiiVault>>,
+    controls: ControlRegistry,
+    idempotency: Mutex<HashMap<(Uuid, String), (u16, serde_json::Value)>>,
 }
 
 impl AppState {
@@ -144,6 +148,8 @@ impl AppState {
             routes,
             http,
             pii: None,
+            controls: ControlRegistry::new(),
+            idempotency: Mutex::new(HashMap::new()),
         })
     }
 
@@ -155,6 +161,34 @@ impl AppState {
 
     pub(crate) fn pool(&self) -> &PgPool {
         &self.pool
+    }
+
+    /// Registry of live call control channels used by the action endpoints.
+    pub fn controls(&self) -> &ControlRegistry {
+        &self.controls
+    }
+
+    pub(crate) fn cached_action(
+        &self,
+        call_id: Uuid,
+        key: &str,
+    ) -> Option<(u16, serde_json::Value)> {
+        match self.idempotency.lock() {
+            Ok(map) => map.get(&(call_id, key.to_owned())).cloned(),
+            Err(_) => None,
+        }
+    }
+
+    pub(crate) fn cache_action(
+        &self,
+        call_id: Uuid,
+        key: String,
+        status: u16,
+        body: serde_json::Value,
+    ) {
+        if let Ok(mut map) = self.idempotency.lock() {
+            map.insert((call_id, key), (status, body));
+        }
     }
 
     pub(crate) fn pii_vault(&self) -> Option<&dyn PiiVault> {
@@ -187,6 +221,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/providers/{id}/rotate", post(providers::rotate))
         .route("/providers/{id}/disable", post(providers::disable))
         .route("/providers/{id}/ping", post(providers::ping))
+        .route("/calls/{call_id}/accept", post(actions::accept))
+        .route("/calls/{call_id}/take-message", post(actions::take_message))
+        .route("/calls/{call_id}/decline", post(actions::decline))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,
