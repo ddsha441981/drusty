@@ -198,3 +198,30 @@ binary (the binary now spawns the T-047 `policy::run_outbox_consumer` onto an
   404, rating stored under prompt version A, mode prompt edit → new version
   key B, missing mode row → sentinel key, re-rating refiles under the current
   version, stats buckets + monthly rollup asserted.
+
+## Digest pushes (T-057; ADR-009)
+
+- `digests::send_call_digest(notify, tenant, call, summary)` — called by the
+  summary job after a summary is stored (failures only warn
+  `call_digest_failed`, never fail the job). Builds the policy per-call
+  digest and sends through `ports::Notify`, logs `call_digest_sent`.
+- `digests::dispatch_daily(pool, notify, tenant, tz, now)` — computes the
+  tenant-local day window (`policy::local_day_window`), aggregates via
+  `memory::daily_stats`, maps urgencies (`3`→high, `2`→medium, `1`→low,
+  else none) and sends `policy::build_daily_digest`; logs `daily_digest_sent`
+  with `date`, `calls`, `notable`. Typed `DigestError` (`Schedule` |
+  `Memory` | `Notify` | `Db`).
+- `digests::tenant_timezone(pool, tenant)` — reads `tenants.tz` (default
+  `Asia/Kolkata` when missing/empty).
+- `digests::run_scheduler(state, notify, hour)` — long-lived task: re-reads
+  the tenant tz each cycle, sleeps until `policy::next_digest_at`, dispatches
+  the digest; logs `daily_digest_scheduled` / `daily_digest_failed` and
+  retries in 60 s on invalid schedule. `main.rs` enables it only when
+  `FCM_PROJECT_ID` + `FCM_ACCESS_TOKEN` + `FCM_DEVICE_TOKEN` are set via
+  `fcm::Config::from_env()` → `AppState::with_notify`; otherwise logs
+  `digest_scheduler_disabled` and digest pushes stay off.
+- Tests: `cargo test -p admin-api --test digests_db` (fixed clock + s3:
+  window boundaries, payload shape incl. urgency labels, `No calls today`,
+  Asia/Tokyo day view, invalid tz); `summary_job_db` asserts one per-call
+  digest per stored summary (failed attempts and idempotent repeats do not
+  push).

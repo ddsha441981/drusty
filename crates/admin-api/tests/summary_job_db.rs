@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use admin_api::summary_job::{self, JobError, Outcome, MAX_ATTEMPTS};
 use admin_api::{AppState, Config};
+use fcm::FakeFcm;
 use jiff::Timestamp;
 use memory::{persist_session_end, CallEnd, TranscriptEntry, TranscriptRole as MemoryRole};
 use pii_guard::{MemoryVault, PiiVault};
@@ -301,7 +302,12 @@ async fn summary_job_e2e_outbox_event_stores_summary_history_and_usage(
 
     let master = MasterKey::from_base64(MASTER_B64)?;
     let config = Config::new(ADMIN_PASSWORD, tenant);
-    let state = Arc::new(AppState::new(pool.clone(), master, config).await?);
+    let fake = Arc::new(FakeFcm::new());
+    let state = Arc::new(
+        AppState::new(pool.clone(), master, config)
+            .await?
+            .with_notify(fake.clone()),
+    );
     let tenant_id = TenantId::new(tenant);
 
     // --- Path 1: outbox event → consumer loop → bus → summary job (async e2e).
@@ -342,6 +348,38 @@ async fn summary_job_e2e_outbox_event_stores_summary_history_and_usage(
     assert_eq!(
         action_items,
         vec!["Call back HR".to_owned(), "Share slot".to_owned()]
+    );
+    // T-057: per-call digest push fired once after the summary was stored.
+    let pushes = fake.sent();
+    assert_eq!(pushes.len(), 1, "one per-call digest per stored summary");
+    let digest = &pushes[0];
+    assert_eq!(digest.tenant_id, tenant_id);
+    assert_eq!(digest.call_sid, call_sid);
+    assert_eq!(digest.title, "Call digest — CALLER-1");
+    assert_eq!(digest.body, "HR called about the DevOps role.");
+    assert_eq!(
+        digest.data.get("event").map(String::as_str),
+        Some("call_digest")
+    );
+    assert_eq!(
+        digest.data.get("alias").map(String::as_str),
+        Some("CALLER-1")
+    );
+    assert_eq!(
+        digest.data.get("mode").map(String::as_str),
+        Some("interview")
+    );
+    assert_eq!(
+        digest.data.get("summary").map(String::as_str),
+        Some(stored.as_str())
+    );
+    assert_eq!(
+        digest.data.get("action_items").map(String::as_str),
+        Some("[\"Call back HR\",\"Share slot\"]")
+    );
+    assert_eq!(
+        digest.data.get("action_count").map(String::as_str),
+        Some("2")
     );
     let history: Vec<String> = sqlx::query_scalar(
         "SELECT summary FROM caller_history WHERE tenant_id = $1 AND alias = 'CALLER-1'",
@@ -420,6 +458,23 @@ async fn summary_job_e2e_outbox_event_stores_summary_history_and_usage(
             .fetch_one(&pool)
             .await?;
     assert_eq!(retry_usage, 1);
+    let retry_pushes = fake.sent();
+    assert_eq!(
+        retry_pushes.len(),
+        2,
+        "failed attempts must not push a digest"
+    );
+    let retry_digest = &retry_pushes[1];
+    assert_eq!(retry_digest.call_sid, retry_sid);
+    assert_eq!(retry_digest.body, "Second call summarized after retry.");
+    assert_eq!(
+        retry_digest.data.get("action_items").map(String::as_str),
+        Some("[]")
+    );
+    assert_eq!(
+        retry_digest.data.get("action_count").map(String::as_str),
+        Some("0")
+    );
 
     // --- Idempotent repeat: existing summary is untouched, no new history row.
     let repeat = summary_job::process_call(&state, &retry_sid).await?;
@@ -431,6 +486,7 @@ async fn summary_job_e2e_outbox_event_stores_summary_history_and_usage(
     .fetch_one(&pool)
     .await?;
     assert_eq!(history_count, 2, "one row per summarized call");
+    assert_eq!(fake.sent().len(), 2, "idempotent repeat must not re-push");
 
     // --- Path 3: retries exhausted → typed Provider error, nothing stored.
     let (fail_call_id, fail_sid, _) = seed_call(&pool, tenant, "C").await?;
@@ -448,6 +504,11 @@ async fn summary_job_e2e_outbox_event_stores_summary_history_and_usage(
     let requests = seen.lock().map_err(|_| "mock request log poisoned")?.len();
     let max_attempts = usize::try_from(MAX_ATTEMPTS).unwrap_or(3);
     assert_eq!(requests, 1 + 2 + max_attempts);
+    assert_eq!(
+        fake.sent().len(),
+        2,
+        "failed summary must not push a digest"
+    );
 
     cleanup(&pool, tenant).await?;
     Ok(())

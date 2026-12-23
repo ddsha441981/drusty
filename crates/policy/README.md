@@ -70,3 +70,29 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
   prompt fields.
 - Tests: `cargo test -p policy --lib modes` (key stability, change on prompt /
   context-card edit, unchanged on non-prompt edits).
+
+## Digest payloads & tz scheduling (T-057; ADR-009)
+
+- `build_call_digest(tenant, call_sid, alias, mode, summary, action_items)` —
+  per-call push right after the summary job stores a summary. Title
+  `Call digest — {alias}`, body = first summary line capped at
+  `MAX_CALL_BODY_CHARS` (120), `call_sid` tag same as the call; `data` carries
+  `event=call_digest`, `call_sid`, `alias`, `mode`, full `summary`,
+  `action_items` (JSON array) and `action_count`. Aliases only — no raw
+  numbers.
+- `build_daily_digest(tenant, &DailyDigestInput)` — consolidated push:
+  title `Daily digest — {date}`, tag `digest-{date}` (one notification per
+  day), body `"{n} call(s) · {mode} {count}, ... · reasons: {reason} {count}
+  · {n} notable"` capped at `MAX_DAILY_BODY_CHARS` (240), `No calls today`
+  when zero. `data` carries `event=daily_digest`, `date`, `call_count`,
+  `notable_count`, JSON `mode_counts`, `reason_counts` and `notable`
+  (`[{alias, mode, urgency, summary?}]`; summary omitted when absent).
+- Scheduling math on jiff IANA zones: `next_digest_at(now, tz, hour)` — next
+  instant strictly after `now` where the tenant-local clock shows `hour:00`
+  (today or tomorrow; `DEFAULT_DIGEST_HOUR = 22`); `local_day_window(now,
+  tz)` — tenant-local `[midnight, next midnight)` window with `date`
+  (`YYYY-MM-DD`) for aggregation. `DEFAULT_DIGEST_TZ = Asia/Kolkata`.
+  Errors: `ScheduleError::{InvalidTimezone, InvalidHour, Time}`.
+- Tests: `cargo test -p policy --lib digests` (IST 22:00 = 16:30 UTC,
+  Tokyo 22:00 = 13:00 UTC, boundary rolls to next day, hour override 20:00,
+  invalid tz/hour, IST/Tokyo day windows, payload shapes and body caps).

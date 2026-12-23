@@ -193,6 +193,19 @@ pub async fn process_call(state: &AppState, call_sid: &str) -> Result<Outcome, J
                 if !stored {
                     return Ok(Outcome::AlreadySummarized);
                 }
+                if let Some(notify) = state.notify() {
+                    if let Err(err) =
+                        crate::digests::send_call_digest(notify.as_ref(), tenant, &call, &summary)
+                            .await
+                    {
+                        tracing::warn!(
+                            call_sid = %call_sid,
+                            error = %err,
+                            event = "call_digest_failed",
+                            "per-call digest push failed"
+                        );
+                    }
+                }
                 return Ok(Outcome::Stored {
                     attempts: attempt,
                     action_items,

@@ -62,7 +62,33 @@ async fn main() {
             tracing::warn!("MASTER_KEY unavailable for pii vault; export stays masked-only");
         }
     }
+    let mut notify: Option<Arc<dyn ports::Notify>> = None;
+    match fcm::Config::from_env() {
+        Ok(fcm_config) => match fcm::Client::new(fcm_config) {
+            Ok(client) => {
+                let handle: Arc<dyn ports::Notify> = Arc::new(client);
+                state = state.with_notify(handle.clone());
+                notify = Some(handle);
+            }
+            Err(err) => {
+                tracing::warn!(%err, event = "digest_scheduler_disabled", "FCM client init failed");
+            }
+        },
+        Err(_) => {
+            tracing::warn!(
+                event = "digest_scheduler_disabled",
+                "FCM env not set; digest pushes disabled"
+            );
+        }
+    }
     let state = Arc::new(state);
+    if let Some(notify) = notify {
+        tokio::spawn(admin_api::digests::run_scheduler(
+            state.clone(),
+            notify,
+            policy::DEFAULT_DIGEST_HOUR,
+        ));
+    }
     // T-055: shared outbox consumer + post-call summary worker. The consumer
     // drains `events_outbox` onto the in-process bus; the summary job reacts
     // to `call_ended` events off the request path.

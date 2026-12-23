@@ -100,3 +100,18 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
 - Tests: unit math in `crates/memory/src/feedback.rs`; `cargo test -p memory
   --test feedback_db` (skips without `DATABASE_URL`) covers upsert, re-rating,
   version-key buckets, monthly rollup, CallNotFound and tenant isolation.
+
+## Daily digest aggregation (T-057)
+
+- `memory::digests::daily_stats(pool, tenant, start, end)` — aggregates the
+  `calls` rows with `start <= started_at < end` (UTC instants supplied by
+  `policy::local_day_window`): `total_calls`, `by_mode` and `by_reason`
+  counts (blank reasons ignored, sorted maps) and up to
+  `MAX_NOTABLE_CALLS` (10) notable calls (`urgency_max >= NOTABLE_URGENCY`
+  = 2, oldest first) with alias, mode, max urgency, optional summary and
+  parsed `action_items`. Tenant-scoped; `action_items` that fail to parse
+  surface as `Error::InvalidStoredField`.
+- Tests: `cargo test -p memory --test digests_db` (skips without
+  `DATABASE_URL`): IST-day window boundaries, mode/reason breakdown, notable
+  ordering with summary + action items, out-of-window rows excluded, empty
+  window yields defaults.
