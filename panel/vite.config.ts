@@ -20,6 +20,7 @@ export default defineConfig({
       '/keys': { target: API_TARGET, bypass: bypassForHtmlNavigation },
       '/routes': { target: API_TARGET, bypass: bypassForHtmlNavigation },
       '/modes': { target: API_TARGET, bypass: bypassForHtmlNavigation },
+      '/budgets': { target: API_TARGET, bypass: bypassForHtmlNavigation },
       '/feedback': { target: API_TARGET, bypass: bypassForHtmlNavigation },
       '/calls': { target: API_TARGET, bypass: bypassForHtmlNavigation },
       '/live': { target: API_TARGET, ws: true, bypass: bypassForHtmlNavigation },
