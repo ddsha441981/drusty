@@ -23,6 +23,7 @@ pub mod calls;
 pub mod digests;
 pub mod feedback;
 pub mod labels;
+pub mod retention;
 pub mod summaries;
 
 pub use calls::{
@@ -37,6 +38,7 @@ pub use feedback::{
     MAX_UP_RATE_BPS,
 };
 pub use labels::{mode_for_label, ContactLabel, LabelLookup, LabelStore};
+pub use retention::{enforce, latest_run, CleanupReport, DEFAULT_RETENTION_DAYS};
 pub use summaries::{
     build_prompt, parse_summary, save_summary, CallSummary, MAX_ACTION_ITEMS,
     MAX_ACTION_ITEM_CHARS, MAX_PROMPT_TRANSCRIPT_CHARS, MAX_SUMMARY_CHARS, MAX_SUMMARY_LINES,
@@ -76,6 +78,9 @@ pub enum Error {
     /// Session-end record field failed validation (field name only, no value).
     #[error("invalid session field: {0}")]
     InvalidSessionField(&'static str),
+    /// Retention window was zero days.
+    #[error("invalid retention days")]
+    InvalidRetentionDays,
     /// Search query was empty or exceeded its length cap.
     #[error("invalid search query")]
     InvalidSearchQuery,

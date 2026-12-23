@@ -89,6 +89,17 @@ async fn main() {
             policy::DEFAULT_DIGEST_HOUR,
         ));
     }
+    // T-059: nightly retention + orphan cleanup job (03:00 tenant-local).
+    let retention_config = admin_api::retention_job::CleanupConfig::from_env();
+    tracing::info!(
+        retention_days = retention_config.days(),
+        event = "retention_scheduled",
+        "nightly retention job starting"
+    );
+    tokio::spawn(admin_api::retention_job::run_scheduler(
+        state.clone(),
+        retention_config,
+    ));
     // T-055: shared outbox consumer + post-call summary worker. The consumer
     // drains `events_outbox` onto the in-process bus; the summary job reacts
     // to `call_ended` events off the request path.
