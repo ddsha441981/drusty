@@ -58,6 +58,14 @@ impl Ladder {
         &self.tiers
     }
 
+    /// True when the tier at route `level` may be used under `budget`
+    /// (T-077 enforcement filters candidates with this).
+    pub fn allows_level(&self, level: i32, budget: BudgetFlags) -> bool {
+        self.tiers.iter().any(|tier| {
+            tier.level == level && (tier.budget == BudgetClass::Free || budget.allow_paid)
+        })
+    }
+
     /// Picks the best tier in order that has a healthy, budget-allowed
     /// candidate; returns `None` when every tier is skipped.
     pub fn select<'a>(

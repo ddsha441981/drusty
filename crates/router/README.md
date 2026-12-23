@@ -167,3 +167,31 @@ Adapter `router::openai::Client` (F-13, `references/verified-facts.md`):
   (validates, swaps, logs `budget_config_reloaded`, broadcasts). The T-077
   budget enforcement engine will read `current()` per completion and flip
   `degrade::BudgetFlags { allow_paid }` / message-only state on breach.
+
+## Budget enforcement (T-077)
+
+- `enforce` module: `Tracker` loads tenant spend from `usage_log` (UTC
+  day/month windows derived from an explicit `now: SystemTime` — fake-clock
+  friendly) and assesses the T-065 `Config`: reaching `alert_threshold` of a
+  cap raises a `AlertKind::Threshold` alert (once per scope/window/period);
+  100% is a breach. `BreachAction::DegradeLadder` flips
+  `BudgetFlags { allow_paid: false }` for the scope (ladder skips paid
+  tiers), `MessageOnly` enters message-only immediately, `AlertOnly` only
+  alerts. A breach still present on the next assessment of a degraded scope
+  escalates to `Level::MessageOnly`.
+- `Decision { level (Normal|Alert|Degraded|MessageOnly), tenant: ScopeFlags
+  { allow_paid, message_only }, tasks: BTreeMap<task, ScopeFlags>, alerts }`;
+  `flags_for(task)` / `budget_flags(task)` merge tenant + task restrictions.
+  Published via `Tracker::{current, subscribe}` (watch channel) and kept in a
+  bounded `events(tenant)` log (`EVENT_LOG_CAPACITY` 256; tracing events
+  `budget_alert_threshold`, `budget_breach`, `budget_level_changed`).
+- `load_spend(pool, tenant, now)` and `Tracker::{new, check, assess}`; spend
+  dropping below the caps on the next UTC day/month clears restrictions back
+  to `Normal` and re-arms alerts for the new period.
+- `degrade::Ladder::allows_level(level, flags)` filters route entries by tier
+  budget class (used by the summary job hook).
+- Tests: unit tests in `enforce` (80% alert dedupe, persistent-breach
+  escalation, breach-action rules, task vs tenant scoping, fake-clock
+  next-day recovery, monthly window) and `tests/enforce_db.rs` (exhaustion →
+  degrade → free tier selected, unhealthy free tier refuses paid fallback,
+  escalation, next-day recovery).
