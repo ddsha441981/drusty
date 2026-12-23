@@ -88,6 +88,8 @@ pub struct CallRecord {
     pub summary: Option<String>,
     /// Post-call action items written by the summary job (T-055).
     pub action_items: Vec<String>,
+    /// Short call reason (T-064 detail view; set by the decision layer).
+    pub reason: Option<String>,
 }
 
 /// One scrubbed transcript search hit joined with its call row.
@@ -146,7 +148,7 @@ pub async fn persist_session_end(
             urgency_max = EXCLUDED.urgency_max \
          RETURNING id, call_sid, alias, mode, flow, started_at::text AS started_at, \
                    ended_at::text AS ended_at, consent_note, urgency_max, summary, \
-                   action_items::text AS action_items",
+                   action_items::text AS action_items, reason",
     )
     .bind(tenant.as_uuid())
     .bind(&end.call_sid)
@@ -185,7 +187,7 @@ pub async fn list_recent(
     let rows = sqlx::query(
         "SELECT id, call_sid, alias, mode, flow, started_at::text AS started_at, \
                 ended_at::text AS ended_at, consent_note, urgency_max, summary, \
-                action_items::text AS action_items \
+                action_items::text AS action_items, reason \
          FROM calls WHERE tenant_id = $1 \
          ORDER BY started_at DESC, id LIMIT $2",
     )
@@ -211,7 +213,7 @@ pub async fn recent_for_alias(
     let rows = sqlx::query(
         "SELECT id, call_sid, alias, mode, flow, started_at::text AS started_at, \
                 ended_at::text AS ended_at, consent_note, urgency_max, summary, \
-                action_items::text AS action_items \
+                action_items::text AS action_items, reason \
          FROM calls WHERE tenant_id = $1 AND alias = $2 \
          ORDER BY started_at DESC, id LIMIT $3",
     )
@@ -300,7 +302,7 @@ pub async fn call_by_sid(
     let row = sqlx::query(
         "SELECT id, call_sid, alias, mode, flow, started_at::text AS started_at, \
                 ended_at::text AS ended_at, consent_note, urgency_max, summary, \
-                action_items::text AS action_items \
+                action_items::text AS action_items, reason \
          FROM calls WHERE tenant_id = $1 AND call_sid = $2",
     )
     .bind(tenant.as_uuid())
@@ -322,7 +324,7 @@ pub async fn call_by_id(
     let row = sqlx::query(
         "SELECT id, call_sid, alias, mode, flow, started_at::text AS started_at, \
                 ended_at::text AS ended_at, consent_note, urgency_max, summary, \
-                action_items::text AS action_items \
+                action_items::text AS action_items, reason \
          FROM calls WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tenant.as_uuid())
@@ -413,6 +415,7 @@ fn call_from_row(row: &PgRow) -> Result<CallRecord, Error> {
         urgency_max: row.try_get("urgency_max")?,
         summary: row.try_get("summary")?,
         action_items,
+        reason: row.try_get("reason")?,
     })
 }
 

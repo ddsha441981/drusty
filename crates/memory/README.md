@@ -42,7 +42,10 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
   non-blank bounded consent note (no raw digits), `urgency_max` 0..=3
   (0 none, 1 low, 2 medium, 3 high) and ended_at >= started_at.
 - `CallRecord { id, call_sid, alias, mode, flow, started_at, ended_at,
-  consent_note, urgency_max }` — persisted/listed row (alias-only, PII-safe).
+  consent_note, urgency_max, summary, action_items, reason }` — persisted/listed
+  row (alias-only, PII-safe). `summary`/`action_items` added by T-055,
+  `reason` (nullable owner-facing reason) added by T-064; all row SELECTs
+  include them.
 - Query helpers: `list_recent(pool, tenant, limit)` newest first,
   `recent_for_alias(pool, tenant, alias, limit)`, `call_transcripts(pool,
   tenant, call_id)` chronological scrubbed rows, `search_transcripts(pool,

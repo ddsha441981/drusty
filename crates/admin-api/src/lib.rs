@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 pub mod actions;
 pub mod auth;
+pub mod calls;
 pub mod digests;
 pub mod export;
 pub mod feedback;
@@ -325,6 +326,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/routes/{task}/order", put(routes::reorder))
         .route("/modes", get(modes::list))
         .route("/modes/{name}", put(modes::update))
+        .route("/calls", get(calls::list))
+        .route("/calls/search", get(calls::search))
+        .route("/calls/{call_id}", get(calls::detail))
         .route("/calls/{call_id}/accept", post(actions::accept))
         .route("/calls/{call_id}/take-message", post(actions::take_message))
         .route("/calls/{call_id}/decline", post(actions::decline))

@@ -76,6 +76,21 @@ Tests (`src/test/ModesPage.test.tsx`) cover the 8-mode list, edit + version
 change, validation, enable toggle, initial disabled state, voice/policy edits
 and server errors; the Modes page is in the axe baseline.
 
+## Calls page (`/calls`, T-064)
+
+Lists calls from `GET /calls` (newest first) with mode/feedback/date filters
+and 20-per-page pagination (`CallsFilters`, `CallsTable`, `CallsPager`).
+Selecting **View** loads `GET /calls/{id}` into the detail panel showing
+summary, action items, reason, feedback (rating + prompt version) and the
+masked transcript (`text_masked` only — the client never receives or renders
+raw numbers; the DOM audit in tests asserts a raw number appears nowhere).
+The transcript search form hits `GET /calls/search?q=` and renders matching
+masked lines with **Open call** buttons; empty results, blank query and the
+server's raw-number rejection surface as explicit messages. Tests
+(`src/test/CallsPage.test.tsx`) cover list + detail masking, filter query
+strings + reset, pagination bounds, search hit/open/empty/error, empty list
+and empty detail sections; the Calls page is in the axe baseline.
+
 ## Accessibility
 
 - Semantic landmarks (`header`, `nav[aria-label]`, `main`), skip link, ordered
@@ -87,6 +102,9 @@ and server errors; the Modes page is in the axe baseline.
 - Live page landmarks/headings, labelled transcript region, 48 px action
   targets, status/alert feedback regions, keyboard-reachable call picker and
   actions, live status contrast (`#065f46` on `#ecfdf5` ≈ 8.0:1).
+- Calls page: labelled filter/search forms, `role="search"` region,
+  table with `aria-label`, text (not color-only) feedback chips, `role=status`
+  pager summary, `role="alert"` errors, masked-only transcript text.
 - Providers page: labelled forms with `aria-describedby` errors, role=status
   ping results, text (not color-only) status chips, masked key `aria-label`
   context, scroll-wrapped table, keyboard reorder buttons alongside drag-drop.

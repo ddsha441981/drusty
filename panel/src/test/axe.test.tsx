@@ -3,10 +3,12 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { CallsPage } from '../pages/CallsPage';
 import { ModesPage } from '../pages/ModesPage';
 import { ProvidersPage } from '../pages/ProvidersPage';
 import { AuthProvider } from '../auth';
 import { installFetch, installWebSocket, latestSocket, sampleLiveCall } from './helpers';
+import { installCallsFake } from './callsFake';
 import { installModesFake } from './modesFake';
 import { installProvidersFake } from './providersFake';
 
@@ -98,6 +100,16 @@ describe('axe baseline', () => {
     installModesFake();
     const { container } = render(<ModesPage />);
     await screen.findByRole('heading', { name: 'anonymous', level: 2 });
+    expect(await criticalViolations(container)).toEqual([]);
+  });
+
+  it('calls page with call list and detail has zero critical violations', async () => {
+    const user = userEvent.setup();
+    installCallsFake();
+    const { container } = render(<CallsPage />);
+    await screen.findByRole('table', { name: 'Call history' });
+    await user.click(screen.getByRole('button', { name: 'View call CALLER-A' }));
+    await screen.findByRole('article', { name: 'Call detail' });
     expect(await criticalViolations(container)).toEqual([]);
   });
 

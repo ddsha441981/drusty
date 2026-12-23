@@ -42,6 +42,9 @@ export function installFetch(options: Partial<FakeServer> = {}): FakeServer {
       if (url === '/routes' && method === 'GET') {
         return json({ routes: [] }, 200);
       }
+      if ((url === '/calls' || url.startsWith('/calls?')) && method === 'GET') {
+        return json({ calls: [], total: 0, limit: 20, offset: 0 }, 200);
+      }
       if (url === '/modes' && method === 'GET') {
         return json({ modes: [] }, 200);
       }
