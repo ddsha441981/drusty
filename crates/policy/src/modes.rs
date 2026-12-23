@@ -30,6 +30,10 @@ const MAX_CONTEXT_CARD_CHARS: usize = 4_000;
 pub const MIN_RATE: f64 = 0.5;
 /// Maximum accepted speech rate multiplier.
 pub const MAX_RATE: f64 = 2.0;
+/// Default caller-history summaries injected into the prompt (T-046).
+pub const DEFAULT_CALLER_MEMORY_DEPTH: u8 = 2;
+/// Maximum caller-history summaries a mode may inject (T-046).
+pub const MAX_CALLER_MEMORY_DEPTH: u8 = 5;
 
 /// Known mode kinds (ADR-016's eight requested modes).
 ///
@@ -209,6 +213,14 @@ pub struct ModePolicy {
     pub take_message: bool,
     /// Whether the agent may offer/record a callback slot.
     pub schedule_callback: bool,
+    /// How many recent caller-history summaries are injected into the prompt;
+    /// `0` disables caller memory for the mode (default 2; T-046).
+    #[serde(default = "default_caller_memory_depth")]
+    pub caller_memory_depth: u8,
+}
+
+fn default_caller_memory_depth() -> u8 {
+    DEFAULT_CALLER_MEMORY_DEPTH
 }
 
 impl ModePolicy {
@@ -221,8 +233,10 @@ impl ModePolicy {
     /// Validates policy invariants after parsing.
     pub fn validate(&self) -> Result<(), ModeError> {
         // ADR-007: availability-only claims are enforced by the prompt hard
-        // rule; policy only carries the remaining explicit switches. Nothing
-        // semantically invalid is expressible beyond the typed enums today.
+        // rule; policy only carries the remaining explicit switches.
+        if self.caller_memory_depth > MAX_CALLER_MEMORY_DEPTH {
+            return Err(ModeError::InvalidPolicy);
+        }
         Ok(())
     }
 }
@@ -528,6 +542,7 @@ mod tests {
             transfer,
             take_message: true,
             schedule_callback: true,
+            caller_memory_depth: DEFAULT_CALLER_MEMORY_DEPTH,
         }
     }
 
@@ -567,6 +582,36 @@ mod tests {
         if let Ok(policy) = parsed {
             assert_eq!(policy.detail_sharing, DetailSharing::None);
             assert_eq!(policy.transfer, TransferMode::OwnerApproval);
+            assert_eq!(policy.caller_memory_depth, DEFAULT_CALLER_MEMORY_DEPTH);
+        }
+
+        // T-046: explicit depth parses; 0 disables; out-of-range rejected.
+        let depth_zero = serde_json::json!({
+            "detail_sharing": "availability_only",
+            "transfer": "owner_approval",
+            "take_message": true,
+            "schedule_callback": true,
+            "caller_memory_depth": 0
+        });
+        let parsed_zero = ModePolicy::from_json(&depth_zero);
+        assert!(matches!(&parsed_zero, Ok(policy) if policy.caller_memory_depth == 0));
+        if let Ok(policy) = parsed_zero {
+            assert!(policy.validate().is_ok());
+        }
+        let depth_too_deep = serde_json::json!({
+            "detail_sharing": "availability_only",
+            "transfer": "owner_approval",
+            "take_message": true,
+            "schedule_callback": true,
+            "caller_memory_depth": MAX_CALLER_MEMORY_DEPTH + 1
+        });
+        let parsed_deep = ModePolicy::from_json(&depth_too_deep);
+        assert!(matches!(
+            &parsed_deep,
+            Ok(policy) if policy.caller_memory_depth == MAX_CALLER_MEMORY_DEPTH + 1
+        ));
+        if let Ok(policy) = parsed_deep {
+            assert!(matches!(policy.validate(), Err(ModeError::InvalidPolicy)));
         }
 
         let unknown_field = serde_json::json!({

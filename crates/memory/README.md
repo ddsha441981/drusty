@@ -135,3 +135,16 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
   `DATABASE_URL`): cutoff boundaries, expired vs fresh rows, blank-alias
   orphan, delivered vs undelivered outbox, tenant isolation, zero-days
   rejection, recorded run via `latest_run`.
+
+## Caller memory query (T-046)
+
+- `memory::summaries::recent_caller_history(pool, tenant, alias, limit)` —
+  latest `caller_history` summaries for one `CALLER-<digits>` alias, newest
+  first, used to inject the last `caller_memory_depth` summaries into the
+  next call's mode prompt. `limit` is capped at `MAX_CALLER_MEMORY_SUMMARIES`
+  (5); `0` returns empty without SQL; invalid alias → `Error::InvalidAlias`.
+  Rows come from `save_summary` (T-055) and age out with the T-059 retention
+  job.
+- Tests: `cargo test -p memory --test caller_memory_db` (ordering, depth 0,
+  cap, tenant isolation, invalid alias, save_summary visibility); two-call
+  prompt fixture lives in `crates/admin-api/tests/caller_memory_db.rs`.

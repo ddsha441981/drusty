@@ -40,9 +40,9 @@ pub use feedback::{
 pub use labels::{mode_for_label, ContactLabel, LabelLookup, LabelStore};
 pub use retention::{enforce, latest_run, CleanupReport, DEFAULT_RETENTION_DAYS};
 pub use summaries::{
-    build_prompt, parse_summary, save_summary, CallSummary, MAX_ACTION_ITEMS,
-    MAX_ACTION_ITEM_CHARS, MAX_PROMPT_TRANSCRIPT_CHARS, MAX_SUMMARY_CHARS, MAX_SUMMARY_LINES,
-    SUMMARY_SYSTEM_PROMPT,
+    build_prompt, parse_summary, recent_caller_history, save_summary, CallSummary,
+    MAX_ACTION_ITEMS, MAX_ACTION_ITEM_CHARS, MAX_CALLER_MEMORY_SUMMARIES,
+    MAX_PROMPT_TRANSCRIPT_CHARS, MAX_SUMMARY_CHARS, MAX_SUMMARY_LINES, SUMMARY_SYSTEM_PROMPT,
 };
 
 /// Typed memory-layer errors (no raw values in messages).

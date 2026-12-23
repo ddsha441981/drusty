@@ -89,6 +89,7 @@ async fn modes_db_registry_seed_custom_and_malformed_policy(
             transfer: normal.policy.transfer,
             take_message: normal.policy.take_message,
             schedule_callback: normal.policy.schedule_callback,
+            caller_memory_depth: normal.policy.caller_memory_depth,
         };
         assert_eq!(policy, normal.policy);
     }

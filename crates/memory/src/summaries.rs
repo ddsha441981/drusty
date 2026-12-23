@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
+use crate::labels::validate_alias;
 use crate::{has_raw_digit_run, Error, Transcript};
 
 /// Maximum characters stored in the summary text.
@@ -23,6 +24,8 @@ pub const MAX_SUMMARY_LINES: usize = 3;
 pub const MAX_ACTION_ITEMS: usize = 10;
 /// Maximum characters in one action item.
 pub const MAX_ACTION_ITEM_CHARS: usize = 200;
+/// Maximum caller-history summaries returned for prompt injection.
+pub const MAX_CALLER_MEMORY_SUMMARIES: usize = 5;
 /// Maximum transcript characters included in the summary prompt.
 pub const MAX_PROMPT_TRANSCRIPT_CHARS: usize = 8000;
 
@@ -217,6 +220,41 @@ pub async fn save_summary(
     } else {
         Err(Error::CallNotFound)
     }
+}
+
+/// Latest `limit` caller-history summaries for one alias, newest first
+/// (T-046 caller memory). Used to inject the last `caller_memory_depth`
+/// summaries into the next call's rendered mode prompt. `limit` is capped at
+/// [`MAX_CALLER_MEMORY_SUMMARIES`]; `0` returns an empty list without SQL;
+/// aliases must be `CALLER-<digits>`.
+pub async fn recent_caller_history(
+    pool: &PgPool,
+    tenant: TenantId,
+    alias: &str,
+    limit: usize,
+) -> Result<Vec<String>, Error> {
+    validate_alias(alias)?;
+    let capped = limit.min(MAX_CALLER_MEMORY_SUMMARIES);
+    if capped == 0 {
+        return Ok(Vec::new());
+    }
+    let limit_i64 =
+        i64::try_from(capped).unwrap_or(i64::try_from(MAX_CALLER_MEMORY_SUMMARIES).unwrap_or(5));
+    let rows = sqlx::query(
+        "SELECT summary FROM caller_history \
+         WHERE tenant_id = $1 AND alias = $2 AND btrim(alias) <> '' \
+         ORDER BY ts DESC, id DESC LIMIT $3",
+    )
+    .bind(tenant.as_uuid())
+    .bind(alias)
+    .bind(limit_i64)
+    .fetch_all(pool)
+    .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in &rows {
+        out.push(row.try_get("summary")?);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

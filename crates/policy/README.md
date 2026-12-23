@@ -96,3 +96,20 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
 - Tests: `cargo test -p policy --lib digests` (IST 22:00 = 16:30 UTC,
   Tokyo 22:00 = 13:00 UTC, boundary rolls to next day, hour override 20:00,
   invalid tz/hour, IST/Tokyo day windows, payload shapes and body caps).
+
+## Caller memory context injection (T-046)
+
+- `ModePolicy.caller_memory_depth: u8` — per-mode depth of caller-history
+  summaries injected into the prompt (`0` disables; serde default
+  `DEFAULT_CALLER_MEMORY_DEPTH = 2`, max `MAX_CALLER_MEMORY_DEPTH = 5`;
+  out-of-range fails `ModePolicy::validate` → `ModeError::InvalidPolicy`).
+  Stored in the `modes.policy` JSONB; older rows without the field parse with
+  the default 2. Not part of `prompt_version` (voice/rate/policy edits stay
+  stable).
+- `render_mode_prompt_with_history(mode, availability, history)` — renders
+  the full mode prompt (via `render_mode_prompt`) and appends a "Recent
+  caller history" block from the newest-first summaries returned by
+  `memory::recent_caller_history`, capped at the mode depth and listed oldest
+  first. Depth 0 or empty history returns the plain prompt unchanged.
+- Tests: `cargo test -p policy --lib` (default/0/too-deep policy parsing,
+  block order + depth cap, depth 0 / empty no-op).

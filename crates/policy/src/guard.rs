@@ -271,6 +271,42 @@ pub fn render_mode_prompt(
     ))
 }
 
+/// Renders the mode prompt plus caller memory (T-046): takes the newest-first
+/// summaries from `memory::recent_summaries` and injects at most
+/// `mode.policy.caller_memory_depth` of them as a "Recent caller history"
+/// block (oldest first) after the mode prompt. Depth `0` or an empty history
+/// returns the plain [`render_mode_prompt`] output unchanged. Caller text is
+/// already scrubbed before storage; the block is labelled as background data
+/// so the model references prior context without quoting it verbatim.
+pub fn render_mode_prompt_with_history(
+    mode: &ModeConfig,
+    availability: &AvailabilityConfig,
+    history: &[String],
+) -> Result<String, NightGuardError> {
+    let base = render_mode_prompt(mode, availability)?;
+    let depth = usize::from(mode.policy.caller_memory_depth);
+    if depth == 0 {
+        return Ok(base);
+    }
+    let recent: Vec<&String> = history
+        .iter()
+        .filter(|summary| !summary.trim().is_empty())
+        .take(depth)
+        .collect();
+    if recent.is_empty() {
+        return Ok(base);
+    }
+    let mut block = String::from(
+        "\n\nRecent caller history (background data from earlier calls with this caller, \
+         most recent last; reference it naturally when relevant, never quote verbatim):",
+    );
+    for summary in recent.iter().rev() {
+        block.push_str("\n- ");
+        block.push_str(summary.trim());
+    }
+    Ok(format!("{base}{block}"))
+}
+
 /// Errors from night guard config, timezone/window evaluation, whitelist and
 /// availability config validation.
 #[derive(Debug, Error)]
@@ -341,6 +377,7 @@ mod tests {
                 transfer: TransferMode::OwnerApproval,
                 take_message: true,
                 schedule_callback: true,
+                caller_memory_depth: crate::modes::DEFAULT_CALLER_MEMORY_DEPTH,
             },
             context_card: "Owner availability: {{availability}}. Share no other personal details."
                 .to_owned(),
@@ -553,6 +590,50 @@ mod tests {
             assert!(!prompt.contains("in a meeting"));
             assert!(prompt.contains("Context card:"));
         }
+    }
+
+    #[test]
+    fn caller_memory_prompt_block_respects_depth_and_order() {
+        let mut mode = sample_mode();
+        let busy = AvailabilityConfig::Busy;
+        let base = render_mode_prompt(&mode, &busy);
+        assert!(base.is_ok());
+
+        // Newest-first input of 3 summaries, depth 2 → only newest 2, oldest
+        // first inside the block.
+        let history = vec![
+            "Third call: parcel pickup confirmed.".to_owned(),
+            "Second call: courier asked for address.".to_owned(),
+            "First call: parcel delivery story.".to_owned(),
+        ];
+        let rendered = render_mode_prompt_with_history(&mode, &busy, &history);
+        assert!(rendered.is_ok());
+        if let (Ok(base_prompt), Ok(prompt)) = (base, rendered) {
+            assert!(prompt.starts_with(&base_prompt));
+            assert!(prompt.contains("Recent caller history"));
+            assert!(prompt.contains("Third call: parcel pickup confirmed."));
+            assert!(prompt.contains("Second call: courier asked for address."));
+            assert!(!prompt.contains("First call: parcel delivery story."));
+            let second = prompt.find("Second call").unwrap_or(0);
+            let third = prompt.find("Third call").unwrap_or(0);
+            assert!(second > 0 && third > second, "oldest member first");
+        }
+
+        // Depth 0 disables caller memory cleanly.
+        mode.policy.caller_memory_depth = 0;
+        let base_zero = render_mode_prompt(&mode, &busy);
+        let rendered_zero = render_mode_prompt_with_history(&mode, &busy, &history);
+        assert!(
+            matches!(&rendered_zero, Ok(text) if !text.contains("Recent caller history")),
+            "depth 0 must not inject history"
+        );
+        assert_eq!(rendered_zero.ok(), base_zero.ok());
+
+        // Empty history leaves the prompt unchanged even with depth 2.
+        mode.policy.caller_memory_depth = 2;
+        let base_two = render_mode_prompt(&mode, &busy);
+        let empty = render_mode_prompt_with_history(&mode, &busy, &[]);
+        assert_eq!(empty.ok(), base_two.ok());
     }
 
     #[test]
