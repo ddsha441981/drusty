@@ -70,21 +70,21 @@ export interface RouteRow {
 
 type Json = Record<string, unknown>;
 
-function asObject(value: unknown): Json | null {
+export function asObject(value: unknown): Json | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Json)
     : null;
 }
 
-function str(value: unknown): string | null {
+export function str(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-function num(value: unknown): number | null {
+export function num(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-function bool(value: unknown): boolean | null {
+export function bool(value: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null;
 }
 
@@ -237,7 +237,7 @@ function parseRouteList(body: unknown): RouteRow[] | null {
   return routes;
 }
 
-async function requestJson<T>(
+export async function requestJson<T>(
   url: string,
   init: RequestInit,
   parse: (body: unknown) => T | null,
@@ -262,7 +262,7 @@ async function requestJson<T>(
   }
 }
 
-function jsonPost(method: string, payload?: unknown): RequestInit {
+export function jsonPost(method: string, payload?: unknown): RequestInit {
   if (payload === undefined) {
     return { method };
   }

@@ -38,7 +38,7 @@ pub use guard::{
 pub use modes::{
     load_configs, next_change, prompt_version, DetailSharing, LanguageMix, ModeConfig, ModeError,
     ModeKind, ModePolicy, ModeRegistry, ModeSnapshot, TransferMode, DEFAULT_CALLER_MEMORY_DEPTH,
-    MAX_CALLER_MEMORY_DEPTH,
+    DEFAULT_PERSONA_NAME, MAX_CALLER_MEMORY_DEPTH,
 };
 pub use tools::{
     check_policy, tool_schema, ActionEvent, ActionLayer, ActionOutcome, NotifyKind, SchemaError,

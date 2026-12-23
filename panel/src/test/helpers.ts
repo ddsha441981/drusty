@@ -42,6 +42,12 @@ export function installFetch(options: Partial<FakeServer> = {}): FakeServer {
       if (url === '/routes' && method === 'GET') {
         return json({ routes: [] }, 200);
       }
+      if (url === '/modes' && method === 'GET') {
+        return json({ modes: [] }, 200);
+      }
+      if (url === '/feedback/stats' && method === 'GET') {
+        return json({ modes: [], monthly: [] }, 200);
+      }
       return new Response('not found', { status: 404 });
     },
   );

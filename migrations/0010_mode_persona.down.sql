@@ -1,0 +1,1 @@
+ALTER TABLE modes DROP COLUMN IF EXISTS persona_name;

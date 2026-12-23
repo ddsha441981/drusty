@@ -14,7 +14,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{get, post, put};
 use axum::Router;
-use policy::ControlRegistry;
+use policy::{ControlRegistry, ModeRegistry, ModeSnapshot};
 use ports::notify::Notify;
 use ports::pii_vault::PiiVault;
 use ports::Task;
@@ -31,6 +31,7 @@ pub mod digests;
 pub mod export;
 pub mod feedback;
 pub mod live_feed;
+pub mod modes;
 pub mod panel_auth;
 pub mod providers;
 pub mod retention_job;
@@ -58,6 +59,9 @@ pub enum Error {
     /// Vault operation failed.
     #[error("key vault error")]
     Vault(#[from] router::vault::Error),
+    /// Mode config registry load failed.
+    #[error("mode registry error")]
+    Modes(#[from] policy::ModeError),
     /// Database operation failed.
     #[error("database error")]
     Db(#[from] sqlx::Error),
@@ -155,6 +159,7 @@ pub struct AppState {
     keys: KeyStore,
     config: Config,
     routes: HashMap<Task, RouteStore>,
+    modes: ModeRegistry,
     http: reqwest::Client,
     pii: Option<Arc<dyn PiiVault>>,
     notify: Option<Arc<dyn Notify>>,
@@ -173,6 +178,9 @@ impl AppState {
             let store = RouteStore::load(pool.clone(), config.tenant_id(), task).await?;
             routes.insert(task, store);
         }
+        let modes =
+            ModeRegistry::from_db(&pool, ports::pii_vault::TenantId::new(config.tenant_id()))
+                .await?;
         let http = reqwest::Client::builder()
             .timeout(config.ping_timeout())
             .build()?;
@@ -181,6 +189,7 @@ impl AppState {
             keys,
             config,
             routes,
+            modes,
             http,
             pii: None,
             notify: None,
@@ -220,6 +229,21 @@ impl AppState {
     /// Current hot-reloaded route candidates for `task` (T-055 summary job).
     pub(crate) fn current_routes(&self, task: Task) -> Option<Arc<Vec<RouteEntry>>> {
         self.routes.get(&task).map(RouteStore::current)
+    }
+
+    /// Hot-reloadable mode registry shared with the call path (T-063).
+    pub fn mode_registry(&self) -> &ModeRegistry {
+        &self.modes
+    }
+
+    /// Current enabled mode snapshot — the next call reads this (T-063).
+    pub fn current_modes(&self) -> Arc<ModeSnapshot> {
+        self.modes.current()
+    }
+
+    /// Subscribes to mode snapshot reloads (T-063 write-through).
+    pub fn subscribe_modes(&self) -> watch::Receiver<Arc<ModeSnapshot>> {
+        self.modes.subscribe()
     }
 
     /// Registry of live call control channels used by the action endpoints.
@@ -299,6 +323,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/keys/health", get(providers::key_health))
         .route("/routes", get(routes::list))
         .route("/routes/{task}/order", put(routes::reorder))
+        .route("/modes", get(modes::list))
+        .route("/modes/{name}", put(modes::update))
         .route("/calls/{call_id}/accept", post(actions::accept))
         .route("/calls/{call_id}/take-message", post(actions::take_message))
         .route("/calls/{call_id}/decline", post(actions::decline))
