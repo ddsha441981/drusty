@@ -1,1 +1,178 @@
-//! Admin API: REST + WebSocket endpoints for the browser panel, auth and static assets.
+//! Admin API: REST + WebSocket endpoints for the browser panel, auth and
+//! static assets (T-022).
+//!
+//! T-022 provides the `/providers` REST surface with single-user bearer auth,
+//! masked key responses, provider test-ping and route hot-reload on mutation.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::DefaultBodyLimit;
+use axum::middleware;
+use axum::routing::{get, post};
+use axum::Router;
+use ports::Task;
+use router::pool::{RouteEntry, RouteStore};
+use router::vault::{KeyStore, MasterKey};
+use sqlx::PgPool;
+use tokio::sync::watch;
+use uuid::Uuid;
+
+pub mod auth;
+pub mod providers;
+
+/// Personal tenant id seeded by the baseline migration (v1 single-user).
+pub const PERSONAL_TENANT: Uuid = Uuid::from_u128(1);
+
+/// Default request timeout for provider ping calls.
+pub const DEFAULT_PING_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Maximum accepted JSON request body size (16 KiB).
+const MAX_BODY_BYTES: usize = 16 * 1024;
+
+/// Typed admin-api errors.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// Environment configuration is missing or invalid.
+    #[error("admin api config error: {0}")]
+    Config(&'static str),
+    /// Route pool snapshot load failed.
+    #[error("route pool error")]
+    Pool(#[from] router::pool::Error),
+    /// Vault operation failed.
+    #[error("key vault error")]
+    Vault(#[from] router::vault::Error),
+    /// Database operation failed.
+    #[error("database error")]
+    Db(#[from] sqlx::Error),
+    /// HTTP client construction or request failed.
+    #[error("http client error")]
+    Http(#[from] reqwest::Error),
+}
+
+/// Admin API runtime configuration.
+#[derive(Clone)]
+pub struct Config {
+    admin_password: String,
+    tenant_id: Uuid,
+    ping_timeout: Duration,
+}
+
+impl fmt::Debug for Config {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Config")
+            .field("admin_password", &"<redacted>")
+            .field("tenant_id", &self.tenant_id)
+            .field("ping_timeout", &self.ping_timeout)
+            .finish()
+    }
+}
+
+impl Config {
+    /// Builds a config with the default ping timeout (3 s).
+    pub fn new(admin_password: impl Into<String>, tenant_id: Uuid) -> Self {
+        Self {
+            admin_password: admin_password.into(),
+            tenant_id,
+            ping_timeout: DEFAULT_PING_TIMEOUT,
+        }
+    }
+
+    /// Overrides the provider ping timeout.
+    pub fn with_ping_timeout(mut self, timeout: Duration) -> Self {
+        self.ping_timeout = timeout;
+        self
+    }
+
+    /// Loads `ADMIN_PASSWORD` from the environment for the personal tenant.
+    pub fn from_env() -> Result<Self, Error> {
+        let password = std::env::var("ADMIN_PASSWORD")
+            .map_err(|_| Error::Config("ADMIN_PASSWORD is not set"))?;
+        if password.is_empty() {
+            return Err(Error::Config("ADMIN_PASSWORD is empty"));
+        }
+        Ok(Self::new(password, PERSONAL_TENANT))
+    }
+
+    /// Single-user password expected in `Authorization: Bearer`.
+    pub fn admin_password(&self) -> &str {
+        &self.admin_password
+    }
+
+    /// Tenant all admin operations are scoped to.
+    pub fn tenant_id(&self) -> Uuid {
+        self.tenant_id
+    }
+
+    /// Timeout applied to provider ping requests.
+    pub fn ping_timeout(&self) -> Duration {
+        self.ping_timeout
+    }
+}
+
+/// Shared admin API state: DB pool, vault key store, hot-reloadable route
+/// snapshots per task and the ping HTTP client.
+pub struct AppState {
+    pool: PgPool,
+    keys: KeyStore,
+    config: Config,
+    routes: HashMap<Task, RouteStore>,
+    http: reqwest::Client,
+}
+
+impl AppState {
+    /// Builds state and loads initial route snapshots for all four tasks.
+    pub async fn new(pool: PgPool, master: MasterKey, config: Config) -> Result<Self, Error> {
+        let keys = KeyStore::new(pool.clone(), master);
+        let mut routes = HashMap::new();
+        for task in [Task::Brain, Task::Classify, Task::Summary, Task::Embed] {
+            let store = RouteStore::load(pool.clone(), config.tenant_id(), task).await?;
+            routes.insert(task, store);
+        }
+        let http = reqwest::Client::builder()
+            .timeout(config.ping_timeout())
+            .build()?;
+        Ok(Self {
+            pool,
+            keys,
+            config,
+            routes,
+            http,
+        })
+    }
+
+    /// Tenant id used by every query and mutation.
+    pub fn tenant_id(&self) -> Uuid {
+        self.config.tenant_id()
+    }
+
+    /// Subscribes to route snapshot changes for `task`.
+    pub fn subscribe_routes(&self, task: Task) -> Option<watch::Receiver<Arc<Vec<RouteEntry>>>> {
+        self.routes.get(&task).map(RouteStore::subscribe)
+    }
+
+    /// Reloads every task's route snapshot, notifying watch subscribers.
+    async fn reload_routes(&self) -> Result<(), Error> {
+        for store in self.routes.values() {
+            store.reload().await?;
+        }
+        Ok(())
+    }
+}
+
+/// Builds the admin API router with auth middleware and body limit.
+pub fn router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/providers", get(providers::list).post(providers::add))
+        .route("/providers/{id}/rotate", post(providers::rotate))
+        .route("/providers/{id}/disable", post(providers::disable))
+        .route("/providers/{id}/ping", post(providers::ping))
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_auth,
+        ))
+        .with_state(state)
+}
