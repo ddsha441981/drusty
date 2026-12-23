@@ -47,13 +47,21 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    let state = match AppState::new(pool, master, config).await {
+    let mut state = match AppState::new(pool.clone(), master, config).await {
         Ok(state) => state,
         Err(err) => {
             tracing::error!(%err, "admin api init failed");
             std::process::exit(1);
         }
     };
+    match pii_guard::MasterKey::from_env() {
+        Ok(pii_master) => {
+            state = state.with_pii(Arc::new(pii_guard::Vault::new(pool, pii_master)));
+        }
+        Err(_) => {
+            tracing::warn!("MASTER_KEY unavailable for pii vault; export stays masked-only");
+        }
+    }
     let addr_text = std::env::var("ADMIN_API_ADDR").unwrap_or_else(|_| "127.0.0.1:8081".to_owned());
     let addr: SocketAddr = match addr_text.parse() {
         Ok(addr) => addr,

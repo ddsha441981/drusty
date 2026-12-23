@@ -12,6 +12,8 @@ workspace = true
 
 [dependencies]
 axum = "0.8"
+memory = { version = "0.1", path = "../memory" }
+pii-guard = { version = "0.1", path = "../pii-guard" }
 ports = { version = "0.1", path = "../ports" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 router = { version = "0.1", path = "../router" }

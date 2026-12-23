@@ -13,6 +13,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{get, post};
 use axum::Router;
+use ports::pii_vault::PiiVault;
 use ports::Task;
 use router::pool::{RouteEntry, RouteStore};
 use router::vault::{KeyStore, MasterKey};
@@ -21,6 +22,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 pub mod auth;
+pub mod export;
 pub mod providers;
 
 /// Personal tenant id seeded by the baseline migration (v1 single-user).
@@ -120,6 +122,7 @@ pub struct AppState {
     config: Config,
     routes: HashMap<Task, RouteStore>,
     http: reqwest::Client,
+    pii: Option<Arc<dyn PiiVault>>,
 }
 
 impl AppState {
@@ -140,7 +143,22 @@ impl AppState {
             config,
             routes,
             http,
+            pii: None,
         })
+    }
+
+    /// Attaches the PII vault used for authenticated owner export un-masking.
+    pub fn with_pii(mut self, vault: Arc<dyn PiiVault>) -> Self {
+        self.pii = Some(vault);
+        self
+    }
+
+    pub(crate) fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    pub(crate) fn pii_vault(&self) -> Option<&dyn PiiVault> {
+        self.pii.as_deref()
     }
 
     /// Tenant id used by every query and mutation.
@@ -164,15 +182,18 @@ impl AppState {
 
 /// Builds the admin API router with auth middleware and body limit.
 pub fn router(state: Arc<AppState>) -> Router {
-    Router::new()
+    let protected = Router::new()
         .route("/providers", get(providers::list).post(providers::add))
         .route("/providers/{id}/rotate", post(providers::rotate))
         .route("/providers/{id}/disable", post(providers::disable))
         .route("/providers/{id}/ping", post(providers::ping))
-        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,
-        ))
+        ));
+    Router::new()
+        .route("/calls/{call_id}/export", get(export::export_call))
+        .merge(protected)
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(state)
 }

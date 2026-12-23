@@ -31,3 +31,15 @@ only — plaintext and ciphertext never leave the process.
   add→list→rotate→disable, masked contract (no raw secret in any response),
   ping healthy/unhealthy against a raw-TCP `/models` mock asserting the active
   rotated key is sent, and watch notification on rotate/disable.
+
+## Owner export (T-037)
+
+`GET /calls/{call_id}/export` is outside the global auth middleware so an
+unauthenticated request receives the masked-only export (`masked: true`, 200)
+rather than an error with data. The optional `Authorization: Bearer` token is
+checked constant-time against `ADMIN_PASSWORD`; a valid session with an
+attached PII vault resolves `CALLER-n` aliases for the owner (`masked: false`).
+`AppState::with_pii(vault)` attaches the vault; the binary builds
+`pii_guard::Vault` from `MASTER_KEY` when present, otherwise export stays
+masked-only. Unknown call → 404; errors → 500 without details. Tests:
+`tests/export_db.rs`.
