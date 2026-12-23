@@ -56,12 +56,23 @@ async fn main() {
     };
     match pii_guard::MasterKey::from_env() {
         Ok(pii_master) => {
-            state = state.with_pii(Arc::new(pii_guard::Vault::new(pool, pii_master)));
+            state = state.with_pii(Arc::new(pii_guard::Vault::new(pool.clone(), pii_master)));
         }
         Err(_) => {
             tracing::warn!("MASTER_KEY unavailable for pii vault; export stays masked-only");
         }
     }
+    let state = Arc::new(state);
+    // T-055: shared outbox consumer + post-call summary worker. The consumer
+    // drains `events_outbox` onto the in-process bus; the summary job reacts
+    // to `call_ended` events off the request path.
+    let bus = policy::EventBus::new(policy::EVENT_CHANNEL_CAPACITY);
+    tokio::spawn(policy::run_outbox_consumer(
+        policy::Outbox::new(pool),
+        bus.clone(),
+        policy::OUTBOX_POLL_INTERVAL,
+    ));
+    tokio::spawn(admin_api::summary_job::run(state.clone(), bus.subscribe()));
     let addr_text = std::env::var("ADMIN_API_ADDR").unwrap_or_else(|_| "127.0.0.1:8081".to_owned());
     let addr: SocketAddr = match addr_text.parse() {
         Ok(addr) => addr,
@@ -78,7 +89,7 @@ async fn main() {
         }
     };
     tracing::info!(%addr, "admin api listening");
-    if let Err(err) = axum::serve(listener, router(Arc::new(state))).await {
+    if let Err(err) = axum::serve(listener, router(state)).await {
         tracing::error!(%err, "server error");
         std::process::exit(1);
     }

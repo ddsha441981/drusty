@@ -84,6 +84,10 @@ pub struct CallRecord {
     pub consent_note: String,
     /// Highest urgency value.
     pub urgency_max: i32,
+    /// Post-call summary text written by the summary job (T-055).
+    pub summary: Option<String>,
+    /// Post-call action items written by the summary job (T-055).
+    pub action_items: Vec<String>,
 }
 
 /// One scrubbed transcript search hit joined with its call row.
@@ -141,7 +145,8 @@ pub async fn persist_session_end(
             consent_note = EXCLUDED.consent_note, \
             urgency_max = EXCLUDED.urgency_max \
          RETURNING id, call_sid, alias, mode, flow, started_at::text AS started_at, \
-                   ended_at::text AS ended_at, consent_note, urgency_max",
+                   ended_at::text AS ended_at, consent_note, urgency_max, summary, \
+                   action_items::text AS action_items",
     )
     .bind(tenant.as_uuid())
     .bind(&end.call_sid)
@@ -179,7 +184,8 @@ pub async fn list_recent(
 ) -> Result<Vec<CallRecord>, Error> {
     let rows = sqlx::query(
         "SELECT id, call_sid, alias, mode, flow, started_at::text AS started_at, \
-                ended_at::text AS ended_at, consent_note, urgency_max \
+                ended_at::text AS ended_at, consent_note, urgency_max, summary, \
+                action_items::text AS action_items \
          FROM calls WHERE tenant_id = $1 \
          ORDER BY started_at DESC, id LIMIT $2",
     )
@@ -204,7 +210,8 @@ pub async fn recent_for_alias(
     validate_alias(alias)?;
     let rows = sqlx::query(
         "SELECT id, call_sid, alias, mode, flow, started_at::text AS started_at, \
-                ended_at::text AS ended_at, consent_note, urgency_max \
+                ended_at::text AS ended_at, consent_note, urgency_max, summary, \
+                action_items::text AS action_items \
          FROM calls WHERE tenant_id = $1 AND alias = $2 \
          ORDER BY started_at DESC, id LIMIT $3",
     )
@@ -284,6 +291,28 @@ pub async fn call_transcripts(
     Ok(transcripts)
 }
 
+/// Fetches one call row by its provider `call_sid` for a tenant.
+pub async fn call_by_sid(
+    pool: &PgPool,
+    tenant: TenantId,
+    call_sid: &str,
+) -> Result<Option<CallRecord>, Error> {
+    let row = sqlx::query(
+        "SELECT id, call_sid, alias, mode, flow, started_at::text AS started_at, \
+                ended_at::text AS ended_at, consent_note, urgency_max, summary, \
+                action_items::text AS action_items \
+         FROM calls WHERE tenant_id = $1 AND call_sid = $2",
+    )
+    .bind(tenant.as_uuid())
+    .bind(call_sid)
+    .fetch_optional(pool)
+    .await?;
+    match row {
+        Some(row) => Ok(Some(call_from_row(&row)?)),
+        None => Ok(None),
+    }
+}
+
 fn validate_call_end(end: &CallEnd) -> Result<(), Error> {
     let call_sid = end.call_sid.trim();
     if call_sid.is_empty()
@@ -347,6 +376,9 @@ fn clamp_limit(limit: usize) -> i64 {
 }
 
 fn call_from_row(row: &PgRow) -> Result<CallRecord, Error> {
+    let action_text: String = row.try_get("action_items")?;
+    let action_items: Vec<String> = serde_json::from_str(&action_text)
+        .map_err(|_| Error::InvalidStoredField("action_items"))?;
     Ok(CallRecord {
         id: row.try_get("id")?,
         call_sid: row.try_get("call_sid")?,
@@ -357,6 +389,8 @@ fn call_from_row(row: &PgRow) -> Result<CallRecord, Error> {
         ended_at: row.try_get("ended_at")?,
         consent_note: row.try_get("consent_note")?,
         urgency_max: row.try_get("urgency_max")?,
+        summary: row.try_get("summary")?,
+        action_items,
     })
 }
 
