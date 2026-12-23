@@ -21,13 +21,20 @@ use uuid::Uuid;
 
 pub mod calls;
 pub mod labels;
+pub mod summaries;
 
 pub use calls::{
-    call_transcripts, list_recent, persist_session_end, recent_for_alias, search_transcripts,
-    CallEnd, CallRecord, TranscriptEntry, TranscriptHit, MAX_CONSENT_NOTE_CHARS, MAX_QUERY_LIMIT,
-    MAX_SEARCH_QUERY_CHARS, MAX_TRANSCRIPT_CHARS, MAX_URGENCY,
+    call_by_sid, call_transcripts, list_recent, persist_session_end, recent_for_alias,
+    search_transcripts, CallEnd, CallRecord, TranscriptEntry, TranscriptHit,
+    MAX_CONSENT_NOTE_CHARS, MAX_QUERY_LIMIT, MAX_SEARCH_QUERY_CHARS, MAX_TRANSCRIPT_CHARS,
+    MAX_URGENCY,
 };
 pub use labels::{mode_for_label, ContactLabel, LabelLookup, LabelStore};
+pub use summaries::{
+    build_prompt, parse_summary, save_summary, CallSummary, MAX_ACTION_ITEMS,
+    MAX_ACTION_ITEM_CHARS, MAX_PROMPT_TRANSCRIPT_CHARS, MAX_SUMMARY_CHARS, MAX_SUMMARY_LINES,
+    SUMMARY_SYSTEM_PROMPT,
+};
 
 /// Typed memory-layer errors (no raw values in messages).
 #[derive(Debug, Error)]
@@ -65,6 +72,12 @@ pub enum Error {
     /// Search query was empty or exceeded its length cap.
     #[error("invalid search query")]
     InvalidSearchQuery,
+    /// Model summary output failed JSON, shape or PII validation.
+    #[error("invalid summary output: {0}")]
+    InvalidSummary(&'static str),
+    /// A stored JSON column could not be parsed.
+    #[error("invalid stored field: {0}")]
+    InvalidStoredField(&'static str),
 }
 
 /// Validated transcript speaker role.

@@ -30,6 +30,7 @@ pub mod export;
 pub mod live_feed;
 pub mod panel_auth;
 pub mod providers;
+pub mod summary_job;
 
 /// Personal tenant id seeded by the baseline migration (v1 single-user).
 pub const PERSONAL_TENANT: Uuid = Uuid::from_u128(1);
@@ -191,6 +192,16 @@ impl AppState {
 
     pub(crate) fn pool(&self) -> &PgPool {
         &self.pool
+    }
+
+    /// Encrypted provider key store used by the summary job (T-055).
+    pub(crate) fn keys(&self) -> &KeyStore {
+        &self.keys
+    }
+
+    /// Current hot-reloaded route candidates for `task` (T-055 summary job).
+    pub(crate) fn current_routes(&self, task: Task) -> Option<Arc<Vec<RouteEntry>>> {
+        self.routes.get(&task).map(RouteStore::current)
     }
 
     /// Registry of live call control channels used by the action endpoints.

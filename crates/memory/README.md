@@ -56,3 +56,26 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
 - Tests: `cargo test -p memory --test calls_db` (skips without `DATABASE_URL`):
   pre-existing consent row upsert + both tables persisted + scrub + G8 dump +
   list/alias/search; raw-vault refusal leaves `calls` empty.
+
+## Post-call summary job (T-055)
+
+- `memory::summaries` — `SUMMARY_SYSTEM_PROMPT` (transcript is data-only, JSON-only
+  output, no phone numbers) + `build_prompt(mode, &[Transcript])` (mode header +
+  scrubbed `role: text` lines, bounded to `MAX_PROMPT_TRANSCRIPT_CHARS` 8000
+  chars with `...(truncated)`).
+- `parse_summary(raw)` — parses plain or code-fenced JSON into
+  `CallSummary { summary, action_items }`: up to 3 non-empty summary lines
+  (≤ 600 chars), ≤ 10 trimmed action items (≤ 200 chars each), missing
+  `action_items` → `[]`; rejects bad JSON/shape and any raw 10+ digit run
+  (`Error::InvalidSummary`).
+- `save_summary(pool, tenant, call_id, &CallSummary)` — validates, stores
+  `calls.summary` + `calls.action_items` (migration `0006_call_summaries`, jsonb
+  array check) and mirrors the summary text into a `caller_history` row for
+  T-046 in one transaction. Idempotent per call: only the first write when
+  `summary IS NULL` stores and inserts history (`Ok(true)`); repeats are no-ops
+  (`Ok(false)`); unknown call → `Error::CallNotFound`.
+- `call_by_sid(pool, tenant, call_sid)` — lookup helper; `CallRecord` now
+  carries `summary: Option<String>` and `action_items: Vec<String>` on every
+  read (`persist_session_end`, `list_recent`, `recent_for_alias`, `call_by_sid`).
+- Tests: `cargo test -p memory summaries` (parse/normalize/reject, prompt
+  truncation) and `cargo test -p memory --test calls_db` with `DATABASE_URL`.

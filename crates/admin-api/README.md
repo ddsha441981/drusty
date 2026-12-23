@@ -140,3 +140,42 @@ are UTF-8 JSON text tagged by `type`.
 - Test: `tests/live_ws.rs` drives a mock call over a real socket (cookie
   login, snapshot, transcript stream, two usage events with the total arriving
   in < 2 s, HTTP Accept → `state_changed`, call end + reconnect snapshot).
+
+## Post-call summary job (T-055)
+
+`crates/admin-api/src/summary_job.rs` — async worker hosted by the admin-api
+binary (the binary now spawns the T-047 `policy::run_outbox_consumer` onto an
+`EventBus`, plus `summary_job::run(state, bus.subscribe())`):
+
+- Reacts to `events_outbox` `call_ended` events only. For each event:
+  loads the call + scrubbed transcript (`memory::call_by_sid` /
+  `memory::call_transcripts`; never the raw audio or vault), builds the
+  summary prompt, and calls the Summary task routes from the hot-reloaded
+  `RouteStore` (cheap flash-class model first, fallback chain in pool order,
+  vault key per provider; keyless/local providers get an empty bearer).
+- Up to `MAX_ATTEMPTS = 3` tries per call with linear `RETRY_BACKOFF` 100 ms;
+  every `BrainError` class (including mid-stream drops) fails over to the
+  next candidate; parse/validation failures also retry. Each successful
+  completion is metered into `usage_log` (`task = summary`, `call_id` set,
+  input tokens estimated at 4 chars/token, output tokens = streamed chunks).
+- Stores `{summary, action_items}` via `memory::save_summary` (caller_history
+  mirror in the same transaction; idempotent — a call summarized twice is a
+  no-op). Work runs on detached tasks bounded by `MAX_CONCURRENT_JOBS = 4` so
+  call end is never blocked by model latency.
+- Logs: `summary_stored` (`call_sid`, `attempts`, `action_items`,
+  `latency_ms`), `summary_skipped`, `summary_failed`, `summary_completion`
+  (metered usage incl. `latency_ms`), `summary_provider_failed` /
+  `summary_stream_failed` / `summary_parse_failed`, `summary_bus_lagged`.
+  Logs never carry transcript or summary text.
+- Public API: `summary_job::{run, process_call, JobError, Outcome,
+  MAX_ATTEMPTS, RETRY_BACKOFF, REQUEST_TIMEOUT}`. `AppState::keys()` +
+  `AppState::current_routes(task)` expose the vault routes to the worker.
+- Tests: `cargo test -p admin-api --test summary_job_db` (gated on
+  `DATABASE_URL`): scripted raw-TCP OpenAI mock — call_ended outbox event →
+  consumer → bus → job stores a 3-line summary + action items from a
+  code-fenced reply, mirrors `caller_history`, meters one `summary` usage row,
+  prompt carries the scrubbed transcript (`98xxxx3210`, never the raw number)
+  and the vault bearer; 500-then-success retry (attempts=2, only the success
+  metered); idempotent repeat; 3×500 exhausts retries with a typed
+  `JobError::Provider`, stores nothing, and logs `summary_stored` with
+  `latency_ms`.
