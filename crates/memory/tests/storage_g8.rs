@@ -116,9 +116,10 @@ async fn g8_scrubbed_transcripts_dump_and_export() -> Result<(), Box<dyn std::er
     .fetch_all(&pool)
     .await?;
     assert_eq!(rows.len(), FIXTURES.len());
+    // Dump every stored text column. UUID/timestamp metadata columns are
+    // excluded because a random hex UUID segment can contain a 10-digit run.
     let dump: Vec<String> = sqlx::query_scalar(
-        "SELECT id::text || '|' || call_id::text || '|' || role || '|' || \
-                ts::text || '|' || text_masked \
+        "SELECT role || '|' || text_masked \
          FROM transcripts WHERE tenant_id = $1",
     )
     .bind(tenant_uuid)
