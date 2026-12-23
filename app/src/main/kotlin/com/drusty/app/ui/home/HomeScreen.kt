@@ -22,10 +22,11 @@ import com.drusty.app.data.AuthRepository
 import com.drusty.app.ui.theme.Spacing
 import org.koin.compose.koinInject
 
-/** Home screen shown after a successful login: server + logout. */
+/** Home screen shown after a successful login: server, contacts, logout. */
 @Composable
 fun HomeScreen(
     onLoggedOut: () -> Unit,
+    onOpenContacts: () -> Unit,
     repository: AuthRepository = koinInject(),
 ) {
     val session = remember { repository.savedSession() }
@@ -53,6 +54,13 @@ fun HomeScreen(
                 style = MaterialTheme.typography.bodyLarge,
             )
             Spacer(Modifier.height(Spacing.Lg))
+            Button(
+                onClick = onOpenContacts,
+                modifier = Modifier.fillMaxWidth().heightIn(min = Spacing.TouchTarget),
+            ) {
+                Text(stringResource(R.string.home_contacts_button))
+            }
+            Spacer(Modifier.height(Spacing.Sm))
             Button(
                 onClick = {
                     repository.logout()

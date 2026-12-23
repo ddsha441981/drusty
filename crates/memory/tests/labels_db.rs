@@ -56,6 +56,7 @@ async fn labels_db_crud_lookup_pinned_import_and_raw_rejection(
             alias: "CALLER-1".to_owned(),
             label: "HR".to_owned(),
             pinned_mode: None,
+            blocked: false,
             mode: Some("interview".to_owned()),
         })
     );
@@ -86,6 +87,7 @@ async fn labels_db_crud_lookup_pinned_import_and_raw_rejection(
             alias: "CALLER-4".to_owned(),
             label: "Family".to_owned(),
             pinned_mode: Some("friend".to_owned()),
+            blocked: false,
             mode: Some("friend".to_owned()),
         })
     );
@@ -130,6 +132,7 @@ async fn labels_db_crud_lookup_pinned_import_and_raw_rejection(
         alias: "CALLER-8".to_owned(),
         label: "call 9876543210".to_owned(),
         pinned_mode: None,
+        blocked: false,
     };
     assert!(matches!(
         store.upsert(tenant, &raw_label).await,
@@ -143,6 +146,7 @@ async fn labels_db_crud_lookup_pinned_import_and_raw_rejection(
         alias: "CALLER-7".to_owned(),
         label: "9876543210".to_owned(),
         pinned_mode: None,
+        blocked: false,
     };
     assert!(matches!(
         store.import_aliases(tenant, &[good, bad]).await,

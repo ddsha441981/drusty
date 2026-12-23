@@ -32,6 +32,7 @@ pub mod actions;
 pub mod auth;
 pub mod budgets;
 pub mod calls;
+pub mod contacts;
 pub mod digests;
 pub mod drain_job;
 pub mod export;
@@ -402,6 +403,12 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/calls/{call_id}/accept", post(actions::accept))
         .route("/calls/{call_id}/take-message", post(actions::take_message))
         .route("/calls/{call_id}/decline", post(actions::decline))
+        .route("/contacts", get(contacts::list))
+        .route(
+            "/contacts/sync",
+            post(contacts::sync).layer(DefaultBodyLimit::max(contacts::SYNC_MAX_BYTES)),
+        )
+        .route("/contacts/{alias}", get(contacts::lookup))
         .route("/calls/{call_id}/feedback", post(feedback::submit))
         .route("/feedback/stats", get(feedback::stats))
         .route("/health", get(retention_job::health))
