@@ -19,6 +19,10 @@ use sqlx::{PgPool, Row};
 use thiserror::Error;
 use uuid::Uuid;
 
+pub mod labels;
+
+pub use labels::{mode_for_label, ContactLabel, LabelLookup, LabelStore};
+
 /// Typed memory-layer errors (no raw values in messages).
 #[derive(Debug, Error)]
 pub enum Error {
@@ -34,6 +38,21 @@ pub enum Error {
     /// Scrubber output still contained a raw phone-like sequence; refused.
     #[error("scrubbed text still contains a raw phone-number sequence")]
     UnscrubbedText,
+    /// Contact alias was not in `CALLER-<digits>` form.
+    #[error("invalid caller alias")]
+    InvalidAlias,
+    /// Contact label was empty or whitespace.
+    #[error("contact label is empty")]
+    EmptyLabel,
+    /// Contact label exceeded its length cap.
+    #[error("contact label is too long")]
+    LabelTooLong,
+    /// Input contained a raw phone-number-like digit run; refused.
+    #[error("raw phone-number sequence rejected")]
+    RawNumberRejected,
+    /// Pinned mode was not a valid lowercase mode config slug.
+    #[error("invalid pinned mode")]
+    InvalidPinnedMode,
 }
 
 /// Validated transcript speaker role.
@@ -237,7 +256,7 @@ async fn unmask_aliases(text: &str, tenant: TenantId, vault: &dyn PiiVault) -> S
 
 /// True when text contains a raw phone-like digit run (10+ digits allowing
 /// common written separators between digits).
-fn has_raw_digit_run(text: &str) -> bool {
+pub(crate) fn has_raw_digit_run(text: &str) -> bool {
     let mut digits = 0usize;
     for ch in text.chars() {
         if ch.is_ascii_digit() {
