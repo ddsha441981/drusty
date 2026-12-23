@@ -3,6 +3,7 @@
 //! Pure trait definitions only — no I/O and no provider names (ADR-014).
 
 pub mod brain;
+pub mod pii_vault;
 pub mod telephony;
 
 pub use brain::{
