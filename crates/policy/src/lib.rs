@@ -30,8 +30,8 @@ pub use guard::{
     NightGuardNotification, NightGuardOutcome, AVAILABILITY_HARD_RULE,
 };
 pub use modes::{
-    load_configs, next_change, DetailSharing, LanguageMix, ModeConfig, ModeError, ModeKind,
-    ModePolicy, ModeRegistry, ModeSnapshot, TransferMode,
+    load_configs, next_change, prompt_version, DetailSharing, LanguageMix, ModeConfig, ModeError,
+    ModeKind, ModePolicy, ModeRegistry, ModeSnapshot, TransferMode,
 };
 pub use tools::{
     check_policy, tool_schema, ActionEvent, ActionLayer, ActionOutcome, NotifyKind, SchemaError,

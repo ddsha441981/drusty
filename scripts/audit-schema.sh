@@ -13,7 +13,7 @@ fi
 fail=0
 
 expected_tables="$(printf '%s\n' \
-    calls caller_history contact_labels events_outbox keys modes pii_map \
+    call_feedback calls caller_history contact_labels events_outbox keys modes pii_map \
     providers routes tenants transcripts usage_log | LC_ALL=C sort)"
 
 actual_tables="$("${psql_cmd[@]}" -Atc "
