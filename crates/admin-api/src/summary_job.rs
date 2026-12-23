@@ -17,9 +17,10 @@ use policy::{CallEventKind, OutboxEvent};
 use ports::pii_vault::TenantId;
 use ports::{Brain, BrainRequest, ChatMessage, Role, Task};
 use router::degrade::{BudgetFlags, LadderConfig};
+use router::drain::{self, Pick};
 use router::metering::{Completion, Meter, PriceConfig};
 use router::openai::Client as OpenAiClient;
-use router::vault::{MaskedKey, SecretKey};
+use router::vault::SecretKey;
 use tokio::sync::{broadcast, Semaphore};
 use uuid::Uuid;
 
@@ -285,8 +286,17 @@ async fn complete_summary(
     let meter = Meter::new(state.pool().clone(), PriceConfig::default());
     let mut last_error: Option<ports::BrainError> = None;
     for entry in &allowed {
-        let (key_id, secret) = match pick_key(&keys, entry.provider_id) {
-            Some(masked) => match state.keys().reveal(tenant, masked.id).await {
+        // T-078: predictive drain skips keys past 80% of their cap; a
+        // draining provider fails over to the next candidate instead of
+        // sending a doomed request.
+        let picked = drain::pick(
+            &keys,
+            entry.provider_id,
+            state.drain_tracker(),
+            SystemTime::now(),
+        );
+        let (key_id, secret) = match picked {
+            Pick::Key(masked) => match state.keys().reveal(tenant, masked.id).await {
                 Ok(secret) => (Some(masked.id), secret),
                 Err(err) => {
                     tracing::warn!(
@@ -299,7 +309,16 @@ async fn complete_summary(
                 }
             },
             // Local/keyless providers (e.g. Ollama) ignore the auth header.
-            None => (None, SecretKey::new(String::new())),
+            Pick::Keyless => (None, SecretKey::new(String::new())),
+            Pick::AllDraining => {
+                tracing::info!(
+                    provider_id = %entry.provider_id,
+                    event = "summary_keys_draining",
+                    "all provider keys draining; trying next candidate"
+                );
+                last_error = Some(ports::BrainError::RateLimited);
+                continue;
+            }
         };
         let client = match OpenAiClient::new(entry.base_url.clone(), secret, REQUEST_TIMEOUT) {
             Ok(client) => client,
@@ -363,6 +382,19 @@ async fn complete_summary(
         record_key_success(state, tenant, key_id).await;
         let latency_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
         let input_tokens = estimate_tokens(messages);
+        if let Some(key_id) = key_id {
+            let tokens = u64::from(input_tokens).saturating_add(u64::from(output_tokens));
+            let level = state
+                .drain_tracker()
+                .record(key_id, tokens, SystemTime::now());
+            tracing::debug!(
+                key_id = %key_id,
+                tokens,
+                level = level.as_str(),
+                event = "summary_key_quota_recorded",
+                "key quota usage recorded"
+            );
+        }
         meter
             .record(&Completion {
                 tenant_id: tenant,
@@ -418,11 +450,6 @@ async fn record_key_error(
     if let Err(err) = state.keys().record_error(tenant, key_id, cooldown).await {
         tracing::warn!(key_id = %key_id, error = %err, event = "summary_key_health_failed");
     }
-}
-
-fn pick_key(keys: &[MaskedKey], provider_id: Uuid) -> Option<&MaskedKey> {
-    keys.iter()
-        .find(|key| key.provider_id == provider_id && key.enabled)
 }
 
 /// Rough prompt-token estimate (4 characters per token, min 1) for metering.
