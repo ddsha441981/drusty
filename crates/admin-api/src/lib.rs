@@ -19,6 +19,7 @@ use ports::notify::Notify;
 use ports::pii_vault::PiiVault;
 use ports::Task;
 use router::budget::{Config as BudgetConfig, Store as BudgetStore};
+use router::enforce::Tracker;
 use router::pool::{RouteEntry, RouteStore};
 use router::vault::{KeyStore, MasterKey};
 use sqlx::PgPool;
@@ -167,6 +168,7 @@ pub struct AppState {
     routes: HashMap<Task, RouteStore>,
     modes: ModeRegistry,
     budgets: BudgetStore,
+    tracker: Tracker,
     http: reqwest::Client,
     pii: Option<Arc<dyn PiiVault>>,
     notify: Option<Arc<dyn Notify>>,
@@ -191,6 +193,7 @@ impl AppState {
         let budgets =
             BudgetStore::from_db(&pool, ports::pii_vault::TenantId::new(config.tenant_id()))
                 .await?;
+        let tracker = Tracker::new(pool.clone());
         let http = reqwest::Client::builder()
             .timeout(config.ping_timeout())
             .build()?;
@@ -201,6 +204,7 @@ impl AppState {
             routes,
             modes,
             budgets,
+            tracker,
             http,
             pii: None,
             notify: None,
@@ -270,6 +274,11 @@ impl AppState {
     /// Subscribes to budget config reloads (T-065 write-through).
     pub fn subscribe_budget(&self) -> watch::Receiver<Arc<BudgetConfig>> {
         self.budgets.subscribe()
+    }
+
+    /// Budget enforcement tracker shared with the completion path (T-077).
+    pub fn budget_tracker(&self) -> &Tracker {
+        &self.tracker
     }
 
     /// Registry of live call control channels used by the action endpoints.

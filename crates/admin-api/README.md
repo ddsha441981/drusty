@@ -144,7 +144,8 @@ Both behind the same auth middleware; tenant-scoped:
   month, per task + totals (`daily_spent_usd`, `monthly_spent_usd`, `day`,
   `month`).
 - Types + store live in `router::budget` (`BudgetConfig`, `Caps`,
-  `BreachAction`, `load`, `save`, `BudgetStore`); unit tests cover threshold
+  `BreachAction`, `load`, `save`, `BudgetStore`; enforcement `Tracker` is
+  on `AppState::budget_tracker()` for T-077 — see router README); unit tests cover threshold
   and cap validation + JSON round trip. Integration test
   `tests/budgets_db.rs` covers auth 401s, defaults + spend aggregation,
   validation matrix with no reload/persist, valid PUT hot-reloading the store,
@@ -288,6 +289,16 @@ binary (the binary now spawns the T-047 `policy::run_outbox_consumer` onto an
 - Public API: `summary_job::{run, process_call, JobError, Outcome,
   MAX_ATTEMPTS, RETRY_BACKOFF, REQUEST_TIMEOUT}`. `AppState::keys()` +
   `AppState::current_routes(task)` expose the vault routes to the worker.
+- T-077 budget hook: before generating, the job calls
+  `state.budget_tracker().check(tenant, &state.current_budget(), now)`. In
+  message-only mode it returns `Outcome::MessageOnlySkipped`
+  (`summary_skipped_message_only` log, no provider call). Otherwise
+  `decision.budget_flags(Task::Summary)` filters the Summary routes through
+  the default ladder (`LadderConfig::default().allows_level`): a degraded
+  budget skips the paid level-1 route and uses the free tier; with no
+  budget-allowed route it logs `summary_budget_no_routes` and returns
+  `NoRoutes`.
+
 - Tests: `cargo test -p admin-api --test summary_job_db` (gated on
   `DATABASE_URL`): scripted raw-TCP OpenAI mock — call_ended outbox event →
   consumer → bus → job stores a 3-line summary + action items from a

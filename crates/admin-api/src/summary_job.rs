@@ -10,12 +10,13 @@
 //! `summary_stored` / `summary_failed` with `latency_ms` and attempt count.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use futures_util::StreamExt;
 use policy::{CallEventKind, OutboxEvent};
 use ports::pii_vault::TenantId;
 use ports::{Brain, BrainRequest, ChatMessage, Role, Task};
+use router::degrade::{BudgetFlags, LadderConfig};
 use router::metering::{Completion, Meter, PriceConfig};
 use router::openai::Client as OpenAiClient;
 use router::vault::{MaskedKey, SecretKey};
@@ -51,6 +52,9 @@ pub enum JobError {
     /// Every candidate and retry failed at the provider.
     #[error("summary provider failed: {0}")]
     Provider(ports::BrainError),
+    /// Budget enforcement assessment failed.
+    #[error("budget enforcement error")]
+    Budget(#[from] router::enforce::Error),
 }
 
 /// Outcome of one summary job run.
@@ -69,6 +73,8 @@ pub enum Outcome {
     CallNotFound,
     /// Call has no scrubbed transcripts; nothing to summarize.
     NoTranscripts,
+    /// Budget message-only mode is active; long summary generation skipped.
+    MessageOnlySkipped,
 }
 
 /// Consumes the call event bus until it closes, summarizing every call on
@@ -167,12 +173,26 @@ pub async fn process_call(state: &AppState, call_sid: &str) -> Result<Outcome, J
             content: &prompt,
         },
     ];
+    // T-077: enforce the tenant budget before generating a long summary.
+    let decision = state
+        .budget_tracker()
+        .check(tenant, &state.current_budget(), SystemTime::now())
+        .await?;
+    let budget = decision.budget_flags(Task::Summary.as_str());
+    if decision.flags_for(Task::Summary.as_str()).message_only {
+        tracing::info!(
+            call_sid = %call_sid,
+            event = "summary_skipped_message_only",
+            "budget message-only mode active; summary generation skipped"
+        );
+        return Ok(Outcome::MessageOnlySkipped);
+    }
     let mut last_error: Option<JobError> = None;
     for attempt in 1..=MAX_ATTEMPTS {
         if attempt > 1 {
             tokio::time::sleep(RETRY_BACKOFF * (attempt - 1)).await;
         }
-        let text = match complete_summary(state, call.id, &messages).await {
+        let text = match complete_summary(state, call.id, &messages, budget).await {
             Ok(text) => text,
             Err(err) => {
                 tracing::warn!(
@@ -234,16 +254,37 @@ async fn complete_summary(
     state: &AppState,
     call_id: Uuid,
     messages: &[ChatMessage<'_>],
+    budget: BudgetFlags,
 ) -> Result<String, JobError> {
     let entries = state.current_routes(Task::Summary).unwrap_or_default();
     if entries.is_empty() {
+        return Err(JobError::NoRoutes);
+    }
+    // T-077: the degradation ladder skips paid tiers once the budget
+    // degraded (`allow_paid = false`); without a free tier the summary waits.
+    let ladder = LadderConfig::default();
+    let allowed: Vec<_> = entries
+        .iter()
+        .filter(|entry| {
+            ladder
+                .for_task(Task::Summary)
+                .allows_level(entry.level, budget)
+        })
+        .cloned()
+        .collect();
+    if allowed.is_empty() {
+        tracing::warn!(
+            allow_paid = budget.allow_paid,
+            event = "summary_budget_no_routes",
+            "no budget-allowed summary route; skipping completion"
+        );
         return Err(JobError::NoRoutes);
     }
     let tenant = state.tenant_id();
     let keys = state.keys().list(tenant).await?;
     let meter = Meter::new(state.pool().clone(), PriceConfig::default());
     let mut last_error: Option<ports::BrainError> = None;
-    for entry in entries.iter() {
+    for entry in &allowed {
         let (key_id, secret) = match pick_key(&keys, entry.provider_id) {
             Some(masked) => match state.keys().reveal(tenant, masked.id).await {
                 Ok(secret) => (Some(masked.id), secret),
