@@ -4,10 +4,16 @@
 //! a vault alias, and the action layer resolves it after the ADR-007 policy
 //! gate. See [`tools`].
 
+pub mod events;
 pub mod guard;
 pub mod modes;
 pub mod tools;
 
+pub use events::{
+    build_notification, run_outbox_consumer, CallContext, CallEvent, CallEventKind, EventBus,
+    EventError, NotificationDispatcher, Outbox, OutboxEvent, EVENT_CHANNEL_CAPACITY,
+    OUTBOX_POLL_INTERVAL,
+};
 pub use guard::{
     render_mode_prompt, AvailabilityConfig, NightGuardConfig, NightGuardError,
     NightGuardNotification, NightGuardOutcome, AVAILABILITY_HARD_RULE,

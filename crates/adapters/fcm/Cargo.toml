@@ -13,3 +13,18 @@ workspace = true
 [features]
 # Provider implementation + dependencies land behind opt-in features (default-off).
 default = []
+# In-memory recording double for tests (no HTTP dependencies).
+mock = ["dep:async-trait", "dep:ports", "dep:thiserror"]
+# HTTP v1 client + payload renderer; includes the mock.
+client = ["mock", "dep:reqwest", "dep:serde_json"]
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+uuid = "1"
+
+[dependencies]
+async-trait = { version = "0.1", optional = true }
+ports = { version = "0.1", path = "../../ports", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"], optional = true }
+serde_json = { version = "1", optional = true }
+thiserror = { version = "2", optional = true }
