@@ -6,6 +6,7 @@
 
 pub mod actions;
 pub mod events;
+pub mod flow;
 pub mod guard;
 pub mod modes;
 pub mod tools;
@@ -18,6 +19,11 @@ pub use events::{
     build_notification, run_outbox_consumer, CallContext, CallEvent, CallEventKind, EventBus,
     EventError, NotificationDispatcher, Outbox, OutboxEvent, EVENT_CHANNEL_CAPACITY,
     OUTBOX_POLL_INTERVAL,
+};
+pub use flow::{
+    next_toggle_change, ussd_actions, RoutingBranch, ToggleState, ToggleStore, UssdAction,
+    UssdError, UssdKind, USSD_CANCEL_ALL, USSD_FORWARD_ALL_PREFIX, USSD_FORWARD_BUSY_PREFIX,
+    USSD_FORWARD_NO_ANSWER_PREFIX,
 };
 pub use guard::{
     render_mode_prompt, AvailabilityConfig, NightGuardConfig, NightGuardError,

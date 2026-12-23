@@ -38,6 +38,7 @@ fn state(pool: PgPool) -> Result<InboundState, Box<dyn std::error::Error>> {
         pii: Some(Arc::new(pii_guard::MemoryVault::new())),
         labels: Arc::new(MemoryLabels::new()),
         config: Arc::new(Store::new(Config::code_defaults())),
+        flow: Arc::new(policy::ToggleStore::new(policy::ToggleState::On)),
         pool: Some(pool),
     })
 }

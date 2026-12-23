@@ -53,6 +53,7 @@ async fn main() {
         pii,
         labels,
         config: Arc::new(Store::new(Config::code_defaults())),
+        flow: Arc::new(policy::ToggleStore::new(policy::ToggleState::On)),
         pool,
     };
     tracing::info!(
