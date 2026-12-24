@@ -1,0 +1,43 @@
+[package]
+name = "exotel"
+description = "Exotel telephony adapter (implements ports::Telephony; AgentStream + ExoML)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Provider implementation + dependencies land behind opt-in features (default-off).
+default = []
+# Environment-backed config, ExoML builders, REST client and Telephony impl.
+client = [
+    "dep:async-trait",
+    "dep:ports",
+    "dep:reqwest",
+    "dep:serde_json",
+    "dep:thiserror",
+]
+
+[dev-dependencies]
+futures-util = { version = "0.3.34", features = ["sink"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "sync", "time"] }
+tokio-tungstenite = "0.30.0"
+
+[dependencies]
+async-trait = { version = "0.1", optional = true }
+ports = { version = "0.1", path = "../../ports", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"], optional = true }
+serde_json = { version = "1", optional = true }
+thiserror = { version = "2", optional = true }
+
+[[test]]
+name = "sandbox_call"
+required-features = ["client"]
+
+[[test]]
+name = "sandbox_echo"
+required-features = ["client"]
