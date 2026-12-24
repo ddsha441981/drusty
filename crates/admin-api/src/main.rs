@@ -81,6 +81,20 @@ async fn main() {
             );
         }
     }
+    match livekit_adapter::Config::from_env() {
+        Ok(livekit_config) => {
+            let url = livekit_config.url().to_owned();
+            state =
+                state.with_voice_room(Arc::new(livekit_adapter::Client::new(livekit_config)), url);
+        }
+        Err(err) => {
+            tracing::warn!(
+                %err,
+                event = "voice_room_disabled",
+                "LiveKit env not set; voice room token endpoint disabled"
+            );
+        }
+    }
     let state = Arc::new(state);
     if let Some(notify) = notify {
         tokio::spawn(admin_api::digests::run_scheduler(

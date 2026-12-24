@@ -13,10 +13,12 @@ name = "admin-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "domain-core",
  "fcm",
  "futures-util",
  "jiff",
+ "livekit-adapter",
  "memory",
  "pii-guard",
  "policy",
