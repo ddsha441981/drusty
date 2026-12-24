@@ -3,11 +3,13 @@
 pub mod config;
 pub mod consent;
 pub mod echo;
+pub mod exotel_media;
 pub mod fallback;
 pub mod health;
 pub mod identity;
 pub mod media;
 pub mod mulaw;
+pub mod room_bridge;
 pub mod swap;
 pub mod telemetry;
 #[cfg(test)]

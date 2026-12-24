@@ -16,6 +16,7 @@ default = []
 # Environment-backed config, ExoML builders, REST client and Telephony impl.
 client = [
     "dep:async-trait",
+    "dep:base64",
     "dep:ports",
     "dep:reqwest",
     "dep:serde_json",
@@ -29,6 +30,7 @@ tokio-tungstenite = "0.30.0"
 
 [dependencies]
 async-trait = { version = "0.1", optional = true }
+base64 = { version = "0.22", optional = true }
 ports = { version = "0.1", path = "../../ports", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"], optional = true }
 serde_json = { version = "1", optional = true }

@@ -15,7 +15,9 @@ async-trait = "0.1"
 base64 = "0.22"
 axum = { version = "0.8", features = ["ws"] }
 form_urlencoded = "1"
+exotel = { version = "0.1", path = "../adapters/exotel", features = ["client"] }
 futures-util = "0.3"
+livekit-adapter = { version = "0.1", path = "../adapters/livekit", features = ["client"] }
 pii-guard = { version = "0.1", path = "../pii-guard" }
 policy = { version = "0.1", path = "../policy" }
 ports = { version = "0.1", path = "../ports" }
