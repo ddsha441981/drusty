@@ -8,14 +8,17 @@ use std::time::Duration;
 
 use gateway::config::{Config, Store};
 use gateway::echo;
+use gateway::exotel_media;
 use gateway::fallback;
 use gateway::health;
 use gateway::identity::{ContactLabels, MemoryLabels, PgLabels};
 use gateway::media;
+use gateway::room_bridge;
 use gateway::telemetry;
 use gateway::webhook::{self, InboundState, DEFAULT_OWNER_APP_IDENTITY};
 use pii_guard::{MasterKey, PiiVault, Vault};
 use ports::telephony::AppIdentity;
+use ports::voice_room::VoiceRoom;
 use sqlx::PgPool;
 
 #[tokio::main]
@@ -86,16 +89,51 @@ async fn main() {
         },
         Err(_) => echo::DEFAULT_DELAY_MS,
     };
+    let voice_room = build_voice_room();
+    let bridge_ttl = match std::env::var("LIVEKIT_TOKEN_TTL_SECS") {
+        Ok(raw) => match room_bridge::Settings::parse_token_ttl(&raw) {
+            Ok(ttl) => ttl,
+            Err(err) => {
+                tracing::error!(%err, "invalid LIVEKIT_TOKEN_TTL_SECS");
+                std::process::exit(1);
+            }
+        },
+        Err(_) => Duration::from_secs(room_bridge::DEFAULT_TOKEN_TTL_SECS),
+    };
     tracing::info!(%addr, echo_delay_ms, "listening");
-    let app = health::router()
+    let mut app = health::router()
         .merge(webhook::router(state.clone()))
         .merge(fallback::router(state))
         .merge(media::router(echo::factory(Duration::from_millis(
             echo_delay_ms,
         ))));
+    if let Some(voice_room) = voice_room {
+        let settings = room_bridge::Settings {
+            token_ttl: bridge_ttl,
+        };
+        app = app.merge(exotel_media::router(room_bridge::factory(
+            voice_room, settings,
+        )));
+    }
     if let Err(err) = axum::serve(listener, app).await {
         tracing::error!(%err, "server error");
         std::process::exit(1);
+    }
+}
+
+/// Builds the voice-room adapter from `LIVEKIT_*` when configured; `None`
+/// disables the Exotel AgentStream → room bridge endpoint (Twilio path stays).
+fn build_voice_room() -> Option<Arc<dyn VoiceRoom>> {
+    match livekit_adapter::Config::from_env() {
+        Ok(config) => Some(Arc::new(livekit_adapter::Client::new(config))),
+        Err(err) => {
+            tracing::warn!(
+                %err,
+                event = "voice_room_disabled",
+                "LiveKit env not set; Exotel room bridge disabled"
+            );
+            None
+        }
     }
 }
 

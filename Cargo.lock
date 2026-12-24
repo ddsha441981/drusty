@@ -837,6 +837,7 @@ name = "exotel"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "futures-util",
  "ports",
  "reqwest",
@@ -1047,8 +1048,10 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "exotel",
  "form_urlencoded",
  "futures-util",
+ "livekit-adapter",
  "pii-guard",
  "policy",
  "ports",

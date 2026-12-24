@@ -12,6 +12,8 @@
 //! equivalent and stays on the Twilio Voice SDK path (T-068).
 
 #[cfg(feature = "client")]
+pub mod agentstream;
+#[cfg(feature = "client")]
 pub mod client;
 #[cfg(feature = "client")]
 pub mod config;

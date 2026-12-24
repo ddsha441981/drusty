@@ -1,0 +1,605 @@
+//! LiveKit room bridge session app (T-089, ADR-023).
+//!
+//! Joins the call's voice room `call-<call_sid>` as the `agent-bridge`
+//! participant through the [`VoiceRoom`] port, publishes caller audio frames
+//! (canonical 8 kHz PCM16) into the room and forwards owner audio frames from
+//! the room back to the caller. Ends and closes the room bridge when the
+//! caller stream closes, the room drops, or either direction errors — on the
+//! Exotel trial closing the media stream ends the call.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use ports::voice_room::{
+    AudioFrame as RoomAudioFrame, JoinRequest, ParticipantIdentity, RoomBridge, RoomName,
+    RoomToken, TokenRequest, VoiceRoom,
+};
+use tokio::sync::mpsc;
+
+use crate::media::{AudioFrame, Outbound, SessionContext, SessionFactory};
+
+/// Participant identity the gateway bridge joins the call room as (ADR-023).
+pub const BRIDGE_IDENTITY: &str = "agent-bridge";
+
+/// Default join-token lifetime in seconds (inside the adapter's 60–120 s window).
+pub const DEFAULT_TOKEN_TTL_SECS: u64 = 90;
+
+/// Shortest join-token lifetime the voice-room adapter accepts, in seconds.
+pub const MIN_TOKEN_TTL_SECS: u64 = 60;
+
+/// Longest join-token lifetime the voice-room adapter accepts, in seconds.
+pub const MAX_TOKEN_TTL_SECS: u64 = 120;
+
+/// Join attempts before the bridge gives up on transient room errors.
+pub const JOIN_ATTEMPTS: u32 = 3;
+
+/// Fixed delay between join attempts.
+pub const JOIN_RETRY_DELAY: Duration = Duration::from_millis(250);
+
+/// Errors produced while parsing bridge settings.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SettingsError {
+    /// The token TTL value is not an unsigned integer.
+    #[error("LIVEKIT_TOKEN_TTL_SECS is not a number")]
+    NotANumber,
+    /// The token TTL value is outside the 60–120 second window.
+    #[error("LIVEKIT_TOKEN_TTL_SECS must be between 60 and 120")]
+    OutOfRange,
+}
+
+/// Bridge settings (join-token lifetime).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    /// Join-token lifetime; the voice-room adapter validates 60–120 s at mint.
+    pub token_ttl: Duration,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            token_ttl: Duration::from_secs(DEFAULT_TOKEN_TTL_SECS),
+        }
+    }
+}
+
+impl Settings {
+    /// Parses `LIVEKIT_TOKEN_TTL_SECS` text into a validated token TTL.
+    pub fn parse_token_ttl(raw: &str) -> Result<Duration, SettingsError> {
+        let secs = raw
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| SettingsError::NotANumber)?;
+        if !(MIN_TOKEN_TTL_SECS..=MAX_TOKEN_TTL_SECS).contains(&secs) {
+            return Err(SettingsError::OutOfRange);
+        }
+        Ok(Duration::from_secs(secs))
+    }
+}
+
+/// Builds a [`SessionFactory`] that bridges each call session into its
+/// LiveKit-style voice room via `voice_room`.
+pub fn factory(voice_room: Arc<dyn VoiceRoom>, settings: Settings) -> SessionFactory {
+    Arc::new(move |ctx, inbound, outbound| {
+        let voice_room = Arc::clone(&voice_room);
+        let settings = settings.clone();
+        Box::pin(async move {
+            run(voice_room, settings, ctx, inbound, outbound).await;
+        })
+    })
+}
+
+/// Runs one bridge session: mint a join token, join room `call-<call_sid>` as
+/// [`BRIDGE_IDENTITY`], relay audio both ways until either side ends, then
+/// always close the room bridge.
+pub async fn run(
+    voice_room: Arc<dyn VoiceRoom>,
+    settings: Settings,
+    ctx: SessionContext,
+    inbound: mpsc::Receiver<AudioFrame>,
+    outbound: mpsc::Sender<Outbound>,
+) {
+    let room = RoomName::new(format!("call-{}", ctx.call_sid));
+    let identity = ParticipantIdentity::new(BRIDGE_IDENTITY);
+    let request = TokenRequest {
+        room: room.clone(),
+        identity: identity.clone(),
+        ttl: settings.token_ttl,
+    };
+    let token = match voice_room.mint_token(&request).await {
+        Ok(token) => token,
+        Err(err) => {
+            tracing::warn!(
+                call_sid = %ctx.call_sid,
+                room = %room,
+                identity = %identity,
+                error = %err,
+                "voice room token mint failed"
+            );
+            return;
+        }
+    };
+    let Some(mut bridge) = join_with_retry(voice_room.as_ref(), &room, &identity, token).await
+    else {
+        return;
+    };
+    tracing::info!(
+        call_sid = %ctx.call_sid,
+        room = %room,
+        identity = %identity,
+        "voice room bridge joined"
+    );
+    bridge_io(bridge.as_mut(), inbound, outbound).await;
+    if let Err(err) = bridge.close().await {
+        tracing::warn!(
+            call_sid = %ctx.call_sid,
+            room = %room,
+            error = %err,
+            "voice room bridge close failed"
+        );
+    }
+    tracing::info!(call_sid = %ctx.call_sid, room = %room, "voice room bridge stopped");
+}
+
+async fn join_with_retry(
+    voice_room: &dyn VoiceRoom,
+    room: &RoomName,
+    identity: &ParticipantIdentity,
+    token: RoomToken,
+) -> Option<Box<dyn RoomBridge>> {
+    let mut attempt = 0;
+    while attempt < JOIN_ATTEMPTS {
+        attempt = attempt.saturating_add(1);
+        let request = JoinRequest {
+            room: room.clone(),
+            identity: identity.clone(),
+            token: token.clone(),
+        };
+        match voice_room.join(&request).await {
+            Ok(bridge) => return Some(bridge),
+            Err(err) if attempt < JOIN_ATTEMPTS => {
+                tracing::warn!(
+                    room = %room,
+                    identity = %identity,
+                    attempt,
+                    error = %err,
+                    "voice room join failed; retrying"
+                );
+                tokio::time::sleep(JOIN_RETRY_DELAY).await;
+            }
+            Err(err) => {
+                tracing::error!(
+                    room = %room,
+                    identity = %identity,
+                    attempt,
+                    error = %err,
+                    "voice room join failed"
+                );
+            }
+        }
+    }
+    None
+}
+
+#[derive(Debug)]
+enum Step {
+    Inbound(Option<AudioFrame>),
+    Remote(ports::voice_room::Result<Option<RoomAudioFrame>>),
+}
+
+async fn bridge_io(
+    bridge: &mut dyn RoomBridge,
+    mut inbound: mpsc::Receiver<AudioFrame>,
+    outbound: mpsc::Sender<Outbound>,
+) {
+    loop {
+        // The `recv` future borrows the bridge mutably only for the select; it
+        // is dropped before `publish` runs. The port guarantees `recv` is
+        // cancellation-safe, so losing the race drops no remote frames.
+        let step = {
+            let remote = bridge.recv();
+            tokio::pin!(remote);
+            tokio::select! {
+                biased;
+                incoming = inbound.recv() => Step::Inbound(incoming),
+                frame = &mut remote => Step::Remote(frame),
+            }
+        };
+        match step {
+            Step::Inbound(Some(frame)) => {
+                if let Err(err) = bridge.publish(RoomAudioFrame::new(frame.pcm)).await {
+                    tracing::warn!(error = %err, "voice room publish failed");
+                    break;
+                }
+            }
+            Step::Inbound(None) => break,
+            Step::Remote(Ok(Some(frame))) => {
+                if outbound
+                    .send(Outbound::Audio(frame.samples().to_vec()))
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            Step::Remote(Ok(None)) => break,
+            Step::Remote(Err(err)) => {
+                tracing::warn!(error = %err, "voice room recv failed");
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    use async_trait::async_trait;
+    use ports::voice_room::{Error as RoomError, Result as RoomResult};
+
+    use super::*;
+    use crate::test_log::{capture_logs, captured_text};
+
+    type RemoteRx = mpsc::Receiver<RoomResult<Option<RoomAudioFrame>>>;
+
+    struct MockRoom {
+        minted: Mutex<Vec<TokenRequest>>,
+        joined: Mutex<Vec<JoinRequest>>,
+        join_failures: AtomicUsize,
+        mint_error: Mutex<Option<RoomError>>,
+        publish_error: Arc<Mutex<Option<RoomError>>>,
+        remote_rx: Mutex<Option<RemoteRx>>,
+        published_tx: mpsc::UnboundedSender<Vec<i16>>,
+        closed: Arc<AtomicUsize>,
+    }
+
+    struct MockBridge {
+        published_tx: mpsc::UnboundedSender<Vec<i16>>,
+        remote_rx: RemoteRx,
+        publish_error: Arc<Mutex<Option<RoomError>>>,
+        closed: Arc<AtomicUsize>,
+    }
+
+    #[async_trait]
+    impl RoomBridge for MockBridge {
+        async fn publish(&self, frame: RoomAudioFrame) -> RoomResult<()> {
+            let error = self
+                .publish_error
+                .lock()
+                .ok()
+                .and_then(|guard| guard.clone());
+            if let Some(err) = error {
+                return Err(err);
+            }
+            let _ = self.published_tx.send(frame.samples().to_vec());
+            Ok(())
+        }
+
+        async fn recv(&mut self) -> RoomResult<Option<RoomAudioFrame>> {
+            match self.remote_rx.recv().await {
+                Some(item) => item,
+                None => Ok(None),
+            }
+        }
+
+        async fn close(&mut self) -> RoomResult<()> {
+            self.closed.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[async_trait]
+    impl VoiceRoom for MockRoom {
+        async fn mint_token(&self, request: &TokenRequest) -> RoomResult<RoomToken> {
+            if let Ok(mut minted) = self.minted.lock() {
+                minted.push(request.clone());
+            }
+            let error = self.mint_error.lock().ok().and_then(|guard| guard.clone());
+            if let Some(err) = error {
+                return Err(err);
+            }
+            Ok(RoomToken::new(format!(
+                "token-{}-{}",
+                request.room, request.identity
+            )))
+        }
+
+        async fn join(&self, request: &JoinRequest) -> RoomResult<Box<dyn RoomBridge>> {
+            if let Ok(mut joined) = self.joined.lock() {
+                joined.push(request.clone());
+            }
+            let failures = self.join_failures.load(Ordering::SeqCst);
+            if failures > 0 {
+                self.join_failures.fetch_sub(1, Ordering::SeqCst);
+                return Err(RoomError::Timeout);
+            }
+            let remote_rx = match self
+                .remote_rx
+                .lock()
+                .ok()
+                .and_then(|mut guard| guard.take())
+            {
+                Some(rx) => rx,
+                None => return Err(RoomError::ServerError),
+            };
+            Ok(Box::new(MockBridge {
+                published_tx: self.published_tx.clone(),
+                remote_rx,
+                publish_error: Arc::clone(&self.publish_error),
+                closed: Arc::clone(&self.closed),
+            }))
+        }
+    }
+
+    struct Handles {
+        room: Arc<MockRoom>,
+        voice_room: Arc<dyn VoiceRoom>,
+        published_rx: mpsc::UnboundedReceiver<Vec<i16>>,
+        remote_tx: mpsc::Sender<RoomResult<Option<RoomAudioFrame>>>,
+        closed: Arc<AtomicUsize>,
+    }
+
+    fn mock_room() -> Handles {
+        let (published_tx, published_rx) = mpsc::unbounded_channel();
+        let (remote_tx, remote_rx) = mpsc::channel(16);
+        let closed = Arc::new(AtomicUsize::new(0));
+        let room = Arc::new(MockRoom {
+            minted: Mutex::new(Vec::new()),
+            joined: Mutex::new(Vec::new()),
+            join_failures: AtomicUsize::new(0),
+            mint_error: Mutex::new(None),
+            publish_error: Arc::new(Mutex::new(None)),
+            remote_rx: Mutex::new(Some(remote_rx)),
+            published_tx,
+            closed: Arc::clone(&closed),
+        });
+        let voice_room: Arc<dyn VoiceRoom> = room.clone();
+        Handles {
+            room,
+            voice_room,
+            published_rx,
+            remote_tx,
+            closed,
+        }
+    }
+
+    fn ctx() -> SessionContext {
+        SessionContext {
+            call_sid: "CA123".to_owned(),
+            stream_sid: "MZ123".to_owned(),
+            tenant: "personal".to_owned(),
+            session: "sess-1".to_owned(),
+            caller: crate::identity::CallerContext {
+                alias: ports::pii_vault::CallerAlias::new("CALLER-42"),
+                label: None,
+                masked: "91xxxxxx3210".to_owned(),
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn bridge_joins_call_room_as_agent_bridge_and_relays_audio() {
+        let _ = capture_logs();
+        let Handles {
+            room,
+            voice_room,
+            mut published_rx,
+            remote_tx,
+            closed,
+        } = mock_room();
+        let app = factory(Arc::clone(&voice_room), Settings::default());
+        let (in_tx, in_rx) = mpsc::channel(8);
+        let (out_tx, mut out_rx) = mpsc::channel(8);
+        let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+
+        // Caller → room.
+        assert!(in_tx.send(AudioFrame { pcm: vec![1, 2, 3] }).await.is_ok());
+        let published = tokio::time::timeout(Duration::from_secs(5), published_rx.recv()).await;
+        assert!(
+            matches!(published, Ok(Some(ref pcm)) if *pcm == vec![1, 2, 3]),
+            "caller frame was not published to the room"
+        );
+
+        // Owner → caller.
+        assert!(remote_tx
+            .send(Ok(Some(RoomAudioFrame::new(vec![9, 8, 7]))))
+            .await
+            .is_ok());
+        let outbound = tokio::time::timeout(Duration::from_secs(5), out_rx.recv()).await;
+        assert_eq!(
+            outbound.ok().flatten(),
+            Some(Outbound::Audio(vec![9, 8, 7]))
+        );
+
+        // Token request and join request carry the ADR-023 room/identity/TTL.
+        if let Ok(minted) = room.minted.lock() {
+            assert_eq!(minted.len(), 1);
+            assert_eq!(minted[0].room.as_str(), "call-CA123");
+            assert_eq!(minted[0].identity.as_str(), BRIDGE_IDENTITY);
+            assert_eq!(minted[0].ttl, Duration::from_secs(DEFAULT_TOKEN_TTL_SECS));
+        }
+        if let Ok(joined) = room.joined.lock() {
+            assert_eq!(joined.len(), 1);
+            assert_eq!(joined[0].room.as_str(), "call-CA123");
+            assert_eq!(joined[0].identity.as_str(), "agent-bridge");
+            assert_eq!(joined[0].token.as_str(), "token-call-CA123-agent-bridge");
+        }
+        assert_eq!(closed.load(Ordering::SeqCst), 0);
+
+        // WS closed → bridge closed and session ends.
+        drop(in_tx);
+        let joined = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(matches!(joined, Ok(Ok(()))), "bridge task did not finish");
+        assert_eq!(closed.load(Ordering::SeqCst), 1);
+        assert!(out_rx.recv().await.is_none(), "outbound channel left open");
+
+        // Logs name the room/identity but never the join token.
+        let logs = captured_text();
+        assert!(logs.contains("voice room bridge joined"));
+        assert!(logs.contains("call-CA123"));
+        assert!(!logs.contains("token-call-CA123-agent-bridge"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn bridge_retries_transient_join_failures_then_succeeds() {
+        let Handles {
+            room,
+            voice_room,
+            mut published_rx,
+            remote_tx,
+            closed,
+        } = mock_room();
+        room.join_failures.store(2, Ordering::SeqCst);
+        let app = factory(Arc::clone(&voice_room), Settings::default());
+        let (in_tx, in_rx) = mpsc::channel(8);
+        let (out_tx, mut out_rx) = mpsc::channel(8);
+        let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+
+        assert!(in_tx.send(AudioFrame { pcm: vec![4, 5] }).await.is_ok());
+        let published = tokio::time::timeout(Duration::from_secs(5), published_rx.recv()).await;
+        assert!(matches!(published, Ok(Some(ref pcm)) if *pcm == vec![4, 5]));
+        if let Ok(joined) = room.joined.lock() {
+            assert_eq!(joined.len(), 3, "expected two failed attempts + one join");
+        }
+        // Remote room close ends the session cleanly.
+        assert!(remote_tx.send(Ok(None)).await.is_ok());
+        let joined = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(matches!(joined, Ok(Ok(()))));
+        assert_eq!(closed.load(Ordering::SeqCst), 1);
+        assert!(out_rx.try_recv().is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn bridge_gives_up_after_join_attempts_exhausted() {
+        let Handles {
+            room,
+            voice_room,
+            closed,
+            remote_tx,
+            ..
+        } = mock_room();
+        room.join_failures.store(
+            usize::try_from(JOIN_ATTEMPTS).unwrap_or(0),
+            Ordering::SeqCst,
+        );
+        let app = factory(Arc::clone(&voice_room), Settings::default());
+        let (in_tx, _in_rx) = mpsc::channel(8);
+        let (out_tx, mut out_rx) = mpsc::channel(8);
+        let handle = tokio::spawn(app(ctx(), _in_rx, out_tx));
+        drop(in_tx);
+        let joined = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(matches!(joined, Ok(Ok(()))));
+        if let Ok(joined) = room.joined.lock() {
+            assert_eq!(joined.len(), usize::try_from(JOIN_ATTEMPTS).unwrap_or(0));
+        }
+        assert_eq!(closed.load(Ordering::SeqCst), 0, "nothing to close");
+        assert!(out_rx.recv().await.is_none());
+        drop(remote_tx);
+    }
+
+    #[tokio::test]
+    async fn bridge_ends_when_remote_room_closes_or_errors() {
+        let Handles {
+            room: _,
+            voice_room,
+            remote_tx,
+            closed,
+            ..
+        } = mock_room();
+        let app = factory(Arc::clone(&voice_room), Settings::default());
+        let (in_tx, in_rx) = mpsc::channel(8);
+        let (out_tx, mut out_rx) = mpsc::channel(8);
+        let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+        assert!(remote_tx.send(Ok(None)).await.is_ok());
+        let joined = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(matches!(joined, Ok(Ok(()))));
+        assert_eq!(closed.load(Ordering::SeqCst), 1);
+        assert!(out_rx.recv().await.is_none());
+        drop(in_tx);
+
+        // An errored remote recv also ends the session and closes the bridge.
+        let Handles {
+            room: _,
+            voice_room,
+            remote_tx,
+            closed,
+            ..
+        } = mock_room();
+        let app = factory(Arc::clone(&voice_room), Settings::default());
+        let (_in_tx, in_rx) = mpsc::channel(8);
+        let (out_tx, _out_rx) = mpsc::channel(8);
+        let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+        assert!(remote_tx.send(Err(RoomError::Disconnected)).await.is_ok());
+        let joined = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(matches!(joined, Ok(Ok(()))));
+        assert_eq!(closed.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn bridge_closes_when_publish_fails_or_caller_gone() {
+        let Handles {
+            room,
+            voice_room,
+            remote_tx,
+            closed,
+            ..
+        } = mock_room();
+        if let Ok(mut guard) = room.publish_error.lock() {
+            *guard = Some(RoomError::Disconnected);
+        }
+        let app = factory(Arc::clone(&voice_room), Settings::default());
+        let (in_tx, in_rx) = mpsc::channel(8);
+        let (out_tx, _out_rx) = mpsc::channel(8);
+        let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+        assert!(in_tx.send(AudioFrame { pcm: vec![1] }).await.is_ok());
+        let joined = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(matches!(joined, Ok(Ok(()))));
+        assert_eq!(closed.load(Ordering::SeqCst), 1);
+        drop(remote_tx);
+        drop(in_tx);
+    }
+
+    #[tokio::test]
+    async fn bridge_ends_without_join_when_mint_fails() {
+        let Handles {
+            room,
+            voice_room,
+            closed,
+            remote_tx,
+            ..
+        } = mock_room();
+        if let Ok(mut guard) = room.mint_error.lock() {
+            *guard = Some(RoomError::AuthFailed);
+        }
+        let app = factory(Arc::clone(&voice_room), Settings::default());
+        let (_in_tx, in_rx) = mpsc::channel(8);
+        let (out_tx, mut out_rx) = mpsc::channel(8);
+        let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+        let joined = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(matches!(joined, Ok(Ok(()))));
+        if let Ok(joined) = room.joined.lock() {
+            assert!(joined.is_empty(), "join must not run without a token");
+        }
+        assert_eq!(closed.load(Ordering::SeqCst), 0);
+        assert!(out_rx.recv().await.is_none());
+        drop(remote_tx);
+    }
+
+    #[test]
+    fn parse_token_ttl_bounds() {
+        for secs in [60_u64, 90, 120] {
+            assert_eq!(
+                Settings::parse_token_ttl(&secs.to_string()),
+                Ok(Duration::from_secs(secs))
+            );
+        }
+        for raw in ["59", "121", "0", "abc", ""] {
+            assert!(matches!(
+                Settings::parse_token_ttl(raw),
+                Err(SettingsError::NotANumber | SettingsError::OutOfRange)
+            ));
+        }
+        assert_eq!(Settings::default().token_ttl, Duration::from_secs(90));
+    }
+}

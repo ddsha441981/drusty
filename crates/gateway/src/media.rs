@@ -101,6 +101,9 @@ pub enum FrameError {
     /// `media.payload` is empty or not valid base64.
     #[error("invalid media payload")]
     InvalidPayload,
+    /// Declared audio format (sample rate) is not supported by the pipeline.
+    #[error("unsupported media format: {0} Hz")]
+    UnsupportedFormat(u32),
 }
 
 #[derive(Debug, Deserialize)]
@@ -433,8 +436,14 @@ pub trait Transport: Send {
     async fn send(&mut self, message: Message) -> bool;
 }
 
-struct SocketTransport {
+pub(crate) struct SocketTransport {
     socket: WebSocket,
+}
+
+impl SocketTransport {
+    pub(crate) fn new(socket: WebSocket) -> Self {
+        Self { socket }
+    }
 }
 
 #[async_trait]
@@ -475,20 +484,73 @@ async fn media_ws(
 
 /// Serves one Media Streams WebSocket connection to completion.
 pub async fn serve(socket: WebSocket, call_sid: String, factory: SessionFactory) {
-    let mut transport = SocketTransport { socket };
+    let mut transport = SocketTransport::new(socket);
     serve_transport(&mut transport, &call_sid, factory).await;
 }
 
-/// Runs the frame pump over any [`Transport`]: waits for `connected`/`start`,
-/// bootstraps the [`SessionContext`], spawns the session app, then relays
-/// `media` frames inbound and [`Outbound`] messages back until `stop`, close,
-/// or an app/socket failure.
+/// Provider-agnostic inbound outcome of one media-stream text frame.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StreamEvent {
+    /// Handshake or control frame — ignored by the pump.
+    Ignored,
+    /// Stream start carrying identifiers and custom parameters.
+    Start(StartFrame),
+    /// Decoded mono PCM16 8 kHz audio samples.
+    Audio(Vec<i16>),
+    /// Stream stop — ends the session.
+    Stop,
+}
+
+/// Wire codec for one media-stream protocol, plugged into [`serve_codec`].
+pub trait StreamCodec: Send + Sync {
+    /// Parses one inbound text frame into a [`StreamEvent`].
+    fn parse_inbound(&self, text: &str) -> Result<StreamEvent, FrameError>;
+    /// Serializes one outbound message into a provider text frame.
+    fn encode_outbound(&self, stream_sid: &str, outbound: &Outbound) -> String;
+}
+
+/// Twilio Media Streams codec: camelCase JSON + base64 μ-law payloads.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TwilioCodec;
+
+impl StreamCodec for TwilioCodec {
+    fn parse_inbound(&self, text: &str) -> Result<StreamEvent, FrameError> {
+        Ok(match parse_frame(text)? {
+            Frame::Connected { .. } | Frame::Mark { .. } => StreamEvent::Ignored,
+            Frame::Start(start) => StreamEvent::Start(start),
+            Frame::Media(media) => StreamEvent::Audio(mulaw::decode_all(&media.payload)),
+            Frame::Stop { .. } => StreamEvent::Stop,
+        })
+    }
+
+    fn encode_outbound(&self, stream_sid: &str, outbound: &Outbound) -> String {
+        serialize_outbound(stream_sid, outbound)
+    }
+}
+
+/// Runs the frame pump over any [`Transport`] using the Twilio codec and
+/// cross-checking `start.callSid` against `call_sid`.
 pub async fn serve_transport<T: Transport>(
     transport: &mut T,
     call_sid: &str,
     factory: SessionFactory,
 ) {
-    let Some(ctx) = await_start(transport, call_sid).await else {
+    serve_codec(transport, Some(call_sid), &TwilioCodec, factory).await;
+}
+
+/// Runs the frame pump over any [`Transport`] with a provider [`StreamCodec`]:
+/// waits for `connected`/`start`, bootstraps the [`SessionContext`], spawns
+/// the session app, then relays decoded audio inbound and [`Outbound`]
+/// messages back until `stop`, close, or an app/socket failure. When
+/// `expected_call_sid` is `None` the validated `start.call_sid` identifies the
+/// call; otherwise it must match `start.call_sid`.
+pub async fn serve_codec<T: Transport>(
+    transport: &mut T,
+    expected_call_sid: Option<&str>,
+    codec: &dyn StreamCodec,
+    factory: SessionFactory,
+) {
+    let Some(ctx) = await_start(transport, expected_call_sid, codec).await else {
         return;
     };
     let (inbound_tx, inbound_rx) = mpsc::channel(INBOUND_CAPACITY);
@@ -506,14 +568,14 @@ pub async fn serve_transport<T: Transport>(
             incoming = transport.recv() => {
                 let Some(message) = incoming else { break; };
                 match message {
-                    Message::Text(text) => match parse_frame(text.as_str()) {
-                        Ok(Frame::Media(media)) => {
-                            let frame = AudioFrame { pcm: mulaw::decode_all(&media.payload) };
+                    Message::Text(text) => match codec.parse_inbound(text.as_str()) {
+                        Ok(StreamEvent::Audio(pcm)) => {
+                            let frame = AudioFrame { pcm };
                             if inbound_tx.send(frame).await.is_err() {
                                 break;
                             }
                         }
-                        Ok(Frame::Stop { .. }) => break,
+                        Ok(StreamEvent::Stop) => break,
                         Ok(_) => {}
                         Err(err) => tracing::warn!(
                             call_sid = %ctx.call_sid,
@@ -527,7 +589,7 @@ pub async fn serve_transport<T: Transport>(
             }
             outgoing = outbound_rx.recv() => {
                 let Some(out) = outgoing else { break; };
-                let text = serialize_outbound(&ctx.stream_sid, &out);
+                let text = codec.encode_outbound(&ctx.stream_sid, &out);
                 if !transport.send(Message::Text(text.into())).await {
                     break;
                 }
@@ -539,22 +601,38 @@ pub async fn serve_transport<T: Transport>(
     tracing::info!(call_sid = %ctx.call_sid, "media stream stopped");
 }
 
-async fn await_start<T: Transport>(transport: &mut T, call_sid: &str) -> Option<SessionContext> {
+async fn await_start<T: Transport>(
+    transport: &mut T,
+    expected_call_sid: Option<&str>,
+    codec: &dyn StreamCodec,
+) -> Option<SessionContext> {
     loop {
         let message = transport.recv().await?;
         match message {
-            Message::Text(text) => match parse_frame(text.as_str()) {
-                Ok(Frame::Start(start)) => match SessionContext::bootstrap(call_sid, &start) {
-                    Ok(ctx) => return Some(ctx),
-                    Err(err) => {
-                        tracing::warn!(call_sid, %err, "media stream bootstrap rejected");
-                        return None;
+            Message::Text(text) => match codec.parse_inbound(text.as_str()) {
+                Ok(StreamEvent::Start(start)) => {
+                    let call_sid = match expected_call_sid {
+                        Some(expected) => expected,
+                        None => {
+                            if !is_valid_call_sid(&start.call_sid) {
+                                tracing::warn!("media stream bootstrap rejected: invalid call_sid");
+                                return None;
+                            }
+                            start.call_sid.as_str()
+                        }
+                    };
+                    match SessionContext::bootstrap(call_sid, &start) {
+                        Ok(ctx) => return Some(ctx),
+                        Err(err) => {
+                            tracing::warn!(call_sid, %err, "media stream bootstrap rejected");
+                            return None;
+                        }
                     }
-                },
-                Ok(Frame::Connected { .. }) => {}
-                Ok(_) => tracing::warn!(call_sid, "media stream frame before start ignored"),
+                }
+                Ok(StreamEvent::Ignored) => {}
+                Ok(_) => tracing::warn!("media stream frame before start ignored"),
                 Err(err) => {
-                    tracing::warn!(call_sid, %err, "media stream frame rejected before start");
+                    tracing::warn!(%err, "media stream frame rejected before start");
                 }
             },
             Message::Close(_) => return None,
