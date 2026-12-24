@@ -1,4 +1,4 @@
-## Unreleased ([d5baa11..0f6063b](https://github.com/ddsha441981/drusty/compare/d5baa11..0f6063b))
+## Unreleased ([d5baa11..123fa08](https://github.com/ddsha441981/drusty/compare/d5baa11..123fa08))
 #### Bug Fixes
 - **(app)** pin lint old-target-api check for AGP 8.7 toolchain [T-067] - ([a00306f](https://github.com/ddsha441981/drusty/commit/a00306fcba15530623e46d9da591eafbe50f703c)) - [@ddsha441981](https://github.com/ddsha441981)
 #### CI
@@ -9,6 +9,7 @@
 #### Chores
 - **(admin-api)** mark T-048 done after QA pass [T-048] - ([76f464d](https://github.com/ddsha441981/drusty/commit/76f464d9a67653ce409a03873690965796dbdc92)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(admin-api)** mark T-022 done after QA pass [T-022] - ([be4011d](https://github.com/ddsha441981/drusty/commit/be4011d9dcc91a3da2f5e5d0b3cb01aabc212f04)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(app)** mark T-074 done after QA pass [T-074] - ([123fa08](https://github.com/ddsha441981/drusty/commit/123fa0895d6b927279fbe10e67206989bb04d11e)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(app)** mark T-072 done after QA pass [T-072] - ([0f6063b](https://github.com/ddsha441981/drusty/commit/0f6063bd390a283ffa1975e703d6378c38434940)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(app)** mark T-067 done after QA pass [T-067] - ([2bb3b55](https://github.com/ddsha441981/drusty/commit/2bb3b55181af7ac5d204080e81059024a1b37bdb)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(build)** mark T-002 done after QA pass [T-002] - ([1fc1fbc](https://github.com/ddsha441981/drusty/commit/1fc1fbce8d897bdcee67f72a33844338c8e1167d)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -59,6 +60,7 @@
 - **(workspace)** add core purity grep gate script [T-001] - ([6c6639b](https://github.com/ddsha441981/drusty/commit/6c6639bbe82f394c7499e902ee05914aaf785a46)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** scaffold cargo workspace with crate skeletons [T-001] - ([f036f5e](https://github.com/ddsha441981/drusty/commit/f036f5efe5ad2fbb0d7868900f8b350e11b12263)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Documentation
+- **(changelog)** regenerate from conventional commits [T-072] - ([0332ac5](https://github.com/ddsha441981/drusty/commit/0332ac52e9f69d0452c6301fd7e28eaaa368dbb8)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-078] - ([9a795e2](https://github.com/ddsha441981/drusty/commit/9a795e2d3f20ffd1605b9d4d3456dc54095b4e86)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-067] - ([c0c380d](https://github.com/ddsha441981/drusty/commit/c0c380dcbe05ff560f390a50c7572264cec9ad63)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-077] - ([1fc3026](https://github.com/ddsha441981/drusty/commit/1fc3026f3079285caeced18e949e580c8408b119)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -110,6 +112,7 @@
 - **(adapters-twilio)** dial app identity voip leg with owner loop-guard [T-014] - ([a062bb3](https://github.com/ddsha441981/drusty/commit/a062bb3e85dea03c6d0bfc7a4676ebf9e2cdf020)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(admin-api)** call action endpoints with state guards and idempotency [T-048] - ([9ebcb10](https://github.com/ddsha441981/drusty/commit/9ebcb10f4aa7e2a9e7fe87789cf8576d5b065b36)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(admin-api)** providers rest api with masked keys and hot-reload [T-022] - ([41ec8bd](https://github.com/ddsha441981/drusty/commit/41ec8bdf1f3e699ddff123c9fcdace23c78f436a)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(app)** digest screen with feed, summaries, feedback [T-074] - ([78894b3](https://github.com/ddsha441981/drusty/commit/78894b39947d29cdee5462ef2730d6fced1c35af)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(app)** contacts labeling with alias-based server sync [T-072] - ([4448ca7](https://github.com/ddsha441981/drusty/commit/4448ca74639e8a8636cf0c8e18a5b675d1d91ffd)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(app)** kotlin scaffold with tailscale login and ci hooks [T-067] - ([cf8b129](https://github.com/ddsha441981/drusty/commit/cf8b1296e1fe4f5f720bcfe324d006103f242815)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(domain-core)** total call-session state machine with events [T-013] - ([9a1d2df](https://github.com/ddsha441981/drusty/commit/9a1d2dfc9e89b35465dbb90b6e4b995176412803)) - [@ddsha441981](https://github.com/ddsha441981)
