@@ -15,6 +15,7 @@ use ports::voice_room::{
     RoomToken, TokenRequest, VoiceRoom,
 };
 use tokio::sync::mpsc;
+use tokio::sync::mpsc::error::TrySendError;
 
 use crate::media::{AudioFrame, Outbound, SessionContext, SessionFactory};
 
@@ -35,6 +36,11 @@ pub const JOIN_ATTEMPTS: u32 = 3;
 
 /// Fixed delay between join attempts.
 pub const JOIN_RETRY_DELAY: Duration = Duration::from_millis(250);
+
+/// Upper bound on one room publish before the caller frame is dropped, so a
+/// stalled room (for example no subscriber yet, SDK capture queue full) never
+/// blocks inbound processing or shutdown.
+const PUBLISH_TIMEOUT: Duration = Duration::from_millis(40);
 
 /// Errors produced while parsing bridge settings.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -192,6 +198,10 @@ async fn bridge_io(
     outbound: mpsc::Sender<Outbound>,
 ) {
     loop {
+        // The caller stream is gone; drop any queued backlog and let the room close.
+        if inbound.is_closed() {
+            break;
+        }
         // The `recv` future borrows the bridge mutably only for the select; it
         // is dropped before `publish` runs. The port guarantees `recv` is
         // cancellation-safe, so losing the race drops no remote frames.
@@ -199,26 +209,35 @@ async fn bridge_io(
             let remote = bridge.recv();
             tokio::pin!(remote);
             tokio::select! {
-                biased;
                 incoming = inbound.recv() => Step::Inbound(incoming),
                 frame = &mut remote => Step::Remote(frame),
             }
         };
         match step {
             Step::Inbound(Some(frame)) => {
-                if let Err(err) = bridge.publish(RoomAudioFrame::new(frame.pcm)).await {
-                    tracing::warn!(error = %err, "voice room publish failed");
-                    break;
+                let publish = bridge.publish(RoomAudioFrame::new(frame.pcm));
+                match tokio::time::timeout(PUBLISH_TIMEOUT, publish).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(err)) => {
+                        tracing::warn!(error = %err, "voice room publish failed");
+                        break;
+                    }
+                    Err(_) => {
+                        // Real-time audio: drop the stale backlog so a stalled
+                        // room never builds latency or delays shutdown.
+                        while inbound.try_recv().is_ok() {}
+                    }
                 }
             }
-            Step::Inbound(None) => break,
+            Step::Inbound(None) => {
+                break;
+            }
             Step::Remote(Ok(Some(frame))) => {
-                if outbound
-                    .send(Outbound::Audio(frame.samples().to_vec()))
-                    .await
-                    .is_err()
-                {
-                    break;
+                // Real-time audio: drop the frame when the caller side is
+                // behind instead of blocking the bridge and inbound handling.
+                match outbound.try_send(Outbound::Audio(frame.samples().to_vec())) {
+                    Ok(()) | Err(TrySendError::Full(_)) => {}
+                    Err(TrySendError::Closed(_)) => break,
                 }
             }
             Step::Remote(Ok(None)) => break,
@@ -249,6 +268,7 @@ mod tests {
         join_failures: AtomicUsize,
         mint_error: Mutex<Option<RoomError>>,
         publish_error: Arc<Mutex<Option<RoomError>>>,
+        publish_stall: Arc<Mutex<Option<Duration>>>,
         remote_rx: Mutex<Option<RemoteRx>>,
         published_tx: mpsc::UnboundedSender<Vec<i16>>,
         closed: Arc<AtomicUsize>,
@@ -258,6 +278,7 @@ mod tests {
         published_tx: mpsc::UnboundedSender<Vec<i16>>,
         remote_rx: RemoteRx,
         publish_error: Arc<Mutex<Option<RoomError>>>,
+        publish_stall: Arc<Mutex<Option<Duration>>>,
         closed: Arc<AtomicUsize>,
     }
 
@@ -271,6 +292,10 @@ mod tests {
                 .and_then(|guard| guard.clone());
             if let Some(err) = error {
                 return Err(err);
+            }
+            let stall = self.publish_stall.lock().ok().and_then(|guard| *guard);
+            if let Some(delay) = stall {
+                tokio::time::sleep(delay).await;
             }
             let _ = self.published_tx.send(frame.samples().to_vec());
             Ok(())
@@ -327,6 +352,7 @@ mod tests {
                 published_tx: self.published_tx.clone(),
                 remote_rx,
                 publish_error: Arc::clone(&self.publish_error),
+                publish_stall: Arc::clone(&self.publish_stall),
                 closed: Arc::clone(&self.closed),
             }))
         }
@@ -350,6 +376,7 @@ mod tests {
             join_failures: AtomicUsize::new(0),
             mint_error: Mutex::new(None),
             publish_error: Arc::new(Mutex::new(None)),
+            publish_stall: Arc::new(Mutex::new(None)),
             remote_rx: Mutex::new(Some(remote_rx)),
             published_tx,
             closed: Arc::clone(&closed),
@@ -601,5 +628,107 @@ mod tests {
             ));
         }
         assert_eq!(Settings::default().token_ttl, Duration::from_secs(90));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn bridge_drops_stalled_publish_and_still_closes() {
+        let Handles {
+            room,
+            voice_room,
+            published_rx: _published_rx,
+            remote_tx: _remote_tx,
+            closed,
+        } = mock_room();
+        if let Ok(mut guard) = room.publish_stall.lock() {
+            *guard = Some(Duration::from_secs(5));
+        }
+        let app = factory(Arc::clone(&voice_room), Settings::default());
+        let (in_tx, in_rx) = mpsc::channel(8);
+        let (out_tx, _out_rx) = mpsc::channel(8);
+        let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+
+        assert!(in_tx.send(AudioFrame { pcm: vec![1, 2, 3] }).await.is_ok());
+        // Auto-advances past PUBLISH_TIMEOUT; the stalled publish is dropped.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        drop(in_tx);
+        let joined = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(
+            matches!(joined, Ok(Ok(()))),
+            "stalled publish must not block bridge shutdown"
+        );
+        assert_eq!(closed.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn bridge_serves_remote_audio_while_inbound_stream_is_continuous() {
+        let Handles {
+            room,
+            voice_room,
+            published_rx: _published_rx,
+            remote_tx,
+            closed: _closed,
+        } = mock_room();
+        if let Ok(mut guard) = room.publish_stall.lock() {
+            *guard = Some(Duration::from_millis(2));
+        }
+        let app = factory(Arc::clone(&voice_room), Settings::default());
+        let (in_tx, in_rx) = mpsc::channel(32);
+        let (out_tx, mut out_rx) = mpsc::channel(8);
+        // Keep the caller channel permanently full, like a continuous 20 ms
+        // media stream at 50 fps, so the bridge is always ready on inbound.
+        while in_tx.try_send(AudioFrame { pcm: vec![1, 2, 3] }).is_ok() {}
+        let producer = tokio::spawn(async move {
+            loop {
+                if in_tx.send(AudioFrame { pcm: vec![1, 2, 3] }).await.is_err() {
+                    break;
+                }
+            }
+        });
+        let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+        assert!(remote_tx
+            .send(Ok(Some(RoomAudioFrame::new(vec![9, 8, 7]))))
+            .await
+            .is_ok());
+        let outbound = tokio::time::timeout(Duration::from_millis(500), out_rx.recv()).await;
+        producer.abort();
+        handle.abort();
+        assert_eq!(
+            outbound.ok().flatten(),
+            Some(Outbound::Audio(vec![9, 8, 7])),
+            "remote audio must not be starved by continuous caller audio"
+        );
+    }
+
+    #[tokio::test]
+    async fn bridge_drops_remote_audio_when_outbound_is_full() {
+        let Handles {
+            room: _room,
+            voice_room,
+            mut published_rx,
+            remote_tx,
+            closed,
+        } = mock_room();
+        let app = factory(Arc::clone(&voice_room), Settings::default());
+        let (in_tx, in_rx) = mpsc::channel(8);
+        let (out_tx, _out_rx) = mpsc::channel(8);
+        let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+        // Flood the room side beyond the outbound queue while nobody drains it.
+        for _ in 0..32 {
+            assert!(remote_tx
+                .send(Ok(Some(RoomAudioFrame::new(vec![9, 8, 7]))))
+                .await
+                .is_ok());
+        }
+        // Inbound still flows and shutdown still completes.
+        assert!(in_tx.send(AudioFrame { pcm: vec![1, 2, 3] }).await.is_ok());
+        let published = tokio::time::timeout(Duration::from_secs(5), published_rx.recv()).await;
+        assert!(matches!(published, Ok(Some(ref pcm)) if *pcm == vec![1, 2, 3]));
+        drop(in_tx);
+        let joined = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(
+            matches!(joined, Ok(Ok(()))),
+            "full outbound queue must not block the bridge"
+        );
+        assert_eq!(closed.load(Ordering::SeqCst), 1);
     }
 }

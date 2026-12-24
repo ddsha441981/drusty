@@ -25,17 +25,20 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
+use tokio::sync::mpsc::error::TrySendError;
 
 use crate::identity::CallerContext;
 use crate::mulaw;
 use crate::webhook::is_valid_call_sid;
 
-/// Inbound audio queue bound: 32 frames × 20 ms ≈ 640 ms. When full, WS reads
-/// back-pressure the provider instead of buffering audio unboundedly.
+/// Inbound audio queue bound: 32 frames × 20 ms ≈ 640 ms. When full, the
+/// newest frame is dropped so the pump never blocks and still sees stream
+/// close even if the session app is stalled.
 pub const INBOUND_CAPACITY: usize = 32;
 
 /// Outbound audio queue bound: 64 frames × 20 ms ≈ 1.28 s, enough headroom
-/// for a ~1 s echo delay queue (T-012) while still bounding memory.
+/// for a ~1 s echo delay queue (T-012) while still bounding memory. When
+/// full, producers drop the frame instead of blocking the session app.
 pub const OUTBOUND_CAPACITY: usize = 64;
 
 /// Parsed inbound Media Streams frame.
@@ -538,6 +541,10 @@ pub async fn serve_transport<T: Transport>(
     serve_codec(transport, Some(call_sid), &TwilioCodec, factory).await;
 }
 
+/// Bounded grace period for the session app to finish cleanup (for example
+/// leaving a voice room) after the media stream closes, before it is aborted.
+const APP_SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// Runs the frame pump over any [`Transport`] with a provider [`StreamCodec`]:
 /// waits for `connected`/`start`, bootstraps the [`SessionContext`], spawns
 /// the session app, then relays decoded audio inbound and [`Outbound`]
@@ -562,7 +569,7 @@ pub async fn serve_codec<T: Transport>(
         "media stream started"
     );
     let app = factory(ctx.clone(), inbound_rx, outbound_tx);
-    let app_handle = tokio::spawn(app);
+    let mut app_handle = tokio::spawn(app);
     loop {
         tokio::select! {
             incoming = transport.recv() => {
@@ -570,9 +577,9 @@ pub async fn serve_codec<T: Transport>(
                 match message {
                     Message::Text(text) => match codec.parse_inbound(text.as_str()) {
                         Ok(StreamEvent::Audio(pcm)) => {
-                            let frame = AudioFrame { pcm };
-                            if inbound_tx.send(frame).await.is_err() {
-                                break;
+                            match inbound_tx.try_send(AudioFrame { pcm }) {
+                                Ok(()) | Err(TrySendError::Full(_)) => {}
+                                Err(TrySendError::Closed(_)) => break,
                             }
                         }
                         Ok(StreamEvent::Stop) => break,
@@ -597,7 +604,13 @@ pub async fn serve_codec<T: Transport>(
         }
     }
     let _ = transport.send(Message::Close(None)).await;
-    app_handle.abort();
+    drop(inbound_tx);
+    if tokio::time::timeout(APP_SHUTDOWN_GRACE, &mut app_handle)
+        .await
+        .is_err()
+    {
+        app_handle.abort();
+    }
     tracing::info!(call_sid = %ctx.call_sid, "media stream stopped");
 }
 
@@ -1015,5 +1028,97 @@ mod tests {
         let pcm = mulaw::decode_all(&[0xFF, 0x80, 0x00, 0x7E]);
         let text = serialize_outbound(STREAM_SID, &Outbound::Audio(pcm));
         assert_eq!(text, FIXTURE_MEDIA);
+    }
+
+    #[tokio::test]
+    async fn pump_gives_app_grace_to_clean_up_on_stop() {
+        let (in_tx, in_rx) = mpsc::channel(16);
+        let (out_tx, _out_rx) = mpsc::channel(16);
+        let cleaned = Arc::new(AtomicBool::new(false));
+        let cleaned_flag = Arc::clone(&cleaned);
+        let factory: SessionFactory = Arc::new(move |_ctx, mut inbound, _outbound| {
+            let cleaned_flag = Arc::clone(&cleaned_flag);
+            Box::pin(async move {
+                while inbound.recv().await.is_some() {}
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                cleaned_flag.store(true, Ordering::SeqCst);
+            })
+        });
+        let mut transport = FakeTransport {
+            inbound: in_rx,
+            outbound: out_tx,
+        };
+        let handle =
+            tokio::spawn(async move { serve_transport(&mut transport, CALL_SID, factory).await });
+        assert!(in_tx
+            .send(Message::Text(FIXTURE_START.into()))
+            .await
+            .is_ok());
+        assert!(in_tx.send(Message::Text(FIXTURE_STOP.into())).await.is_ok());
+        let joined = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(matches!(joined, Ok(Ok(()))));
+        assert!(
+            cleaned.load(Ordering::SeqCst),
+            "app cleanup must finish before the pump returns"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pump_aborts_app_that_ignores_shutdown_after_grace() {
+        let (in_tx, in_rx) = mpsc::channel(16);
+        let (out_tx, _out_rx) = mpsc::channel(16);
+        let factory: SessionFactory =
+            Arc::new(|_ctx, _inbound, _outbound| Box::pin(std::future::pending::<()>()));
+        let mut transport = FakeTransport {
+            inbound: in_rx,
+            outbound: out_tx,
+        };
+        let handle =
+            tokio::spawn(async move { serve_transport(&mut transport, CALL_SID, factory).await });
+        assert!(in_tx
+            .send(Message::Text(FIXTURE_START.into()))
+            .await
+            .is_ok());
+        assert!(in_tx.send(Message::Text(FIXTURE_STOP.into())).await.is_ok());
+        let joined = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(
+            matches!(joined, Ok(Ok(()))),
+            "stuck app must be aborted after the grace period"
+        );
+    }
+
+    #[tokio::test]
+    async fn pump_drops_inbound_when_app_stalls_and_still_sees_stop() {
+        let (in_tx, in_rx) = mpsc::channel(16);
+        let (out_tx, _out_rx) = mpsc::channel(16);
+        // App that never drains inbound (simulates a stalled bridge/room).
+        let factory: SessionFactory = Arc::new(|_ctx, inbound, outbound| {
+            Box::pin(async move {
+                let _held = (inbound, outbound);
+                std::future::pending::<()>().await;
+            })
+        });
+        let mut transport = FakeTransport {
+            inbound: in_rx,
+            outbound: out_tx,
+        };
+        let handle =
+            tokio::spawn(async move { serve_transport(&mut transport, CALL_SID, factory).await });
+        assert!(in_tx
+            .send(Message::Text(FIXTURE_START.into()))
+            .await
+            .is_ok());
+        for _ in 0..(INBOUND_CAPACITY + 8) {
+            assert!(in_tx
+                .send(Message::Text(FIXTURE_MEDIA.into()))
+                .await
+                .is_ok());
+        }
+        assert!(in_tx.send(Message::Text(FIXTURE_STOP.into())).await.is_ok());
+        let joined = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(
+            matches!(joined, Ok(Ok(()))),
+            "full inbound queue must not block the pump"
+        );
     }
 }
