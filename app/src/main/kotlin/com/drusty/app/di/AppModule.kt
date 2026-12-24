@@ -9,10 +9,16 @@ import com.drusty.app.data.ContactsSource
 import com.drusty.app.data.ContactsStore
 import com.drusty.app.data.DefaultAuthRepository
 import com.drusty.app.data.DefaultContactsRepository
+import com.drusty.app.data.DefaultDigestRepository
+import com.drusty.app.data.DigestApi
+import com.drusty.app.data.DigestCache
+import com.drusty.app.data.DigestRepository
 import com.drusty.app.data.PrefsContactsStore
+import com.drusty.app.data.PrefsDigestCache
 import com.drusty.app.data.PrefsSessionStore
 import com.drusty.app.data.SessionStore
 import com.drusty.app.ui.contacts.ContactsViewModel
+import com.drusty.app.ui.digest.DigestViewModel
 import com.drusty.app.ui.login.LoginViewModel
 import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
@@ -43,4 +49,8 @@ val appModule =
         single<ContactsRepository> { DefaultContactsRepository(get(), get(), get(), get()) }
         viewModel { LoginViewModel(get()) }
         viewModel { ContactsViewModel(get()) }
+        single<DigestCache> { PrefsDigestCache(androidContext()) }
+        single { DigestApi(get()) }
+        single<DigestRepository> { DefaultDigestRepository(get(), get(), get()) }
+        viewModel { DigestViewModel(get()) }
     }

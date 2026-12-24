@@ -27,6 +27,7 @@ import org.koin.compose.koinInject
 fun HomeScreen(
     onLoggedOut: () -> Unit,
     onOpenContacts: () -> Unit,
+    onOpenDigest: () -> Unit,
     repository: AuthRepository = koinInject(),
 ) {
     val session = remember { repository.savedSession() }
@@ -59,6 +60,13 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth().heightIn(min = Spacing.TouchTarget),
             ) {
                 Text(stringResource(R.string.home_contacts_button))
+            }
+            Spacer(Modifier.height(Spacing.Sm))
+            Button(
+                onClick = onOpenDigest,
+                modifier = Modifier.fillMaxWidth().heightIn(min = Spacing.TouchTarget),
+            ) {
+                Text(stringResource(R.string.home_digest_button))
             }
             Spacer(Modifier.height(Spacing.Sm))
             Button(

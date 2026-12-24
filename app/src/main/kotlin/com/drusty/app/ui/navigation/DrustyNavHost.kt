@@ -6,6 +6,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.drusty.app.ui.contacts.ContactsScreen
+import com.drusty.app.ui.digest.DigestScreen
 import com.drusty.app.ui.home.HomeScreen
 import com.drusty.app.ui.login.LoginScreen
 
@@ -30,10 +31,14 @@ fun DrustyNavHost(navController: NavHostController = rememberNavController()) {
                     }
                 },
                 onOpenContacts = { navController.navigate(Routes.CONTACTS) },
+                onOpenDigest = { navController.navigate(Routes.DIGEST) },
             )
         }
         composable(Routes.CONTACTS) {
             ContactsScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.DIGEST) {
+            DigestScreen(onBack = { navController.popBackStack() })
         }
     }
 }

@@ -53,4 +53,30 @@
     <string name="error_contacts_network">Could not reach the server. Check Tailscale and the URL.</string>
     <string name="error_contacts_load_failed">Could not read contacts.</string>
     <string name="error_contacts_server">Server rejected the sync (HTTP %1$d).</string>
+    <string name="home_digest_button">Digest</string>
+    <string name="digest_title">Digest</string>
+    <string name="digest_back">Back</string>
+    <string name="digest_refresh">Refresh</string>
+    <string name="digest_loading">Loading digest…</string>
+    <string name="digest_today_title">Today\'s digest</string>
+    <string name="digest_no_calls">No calls today</string>
+    <plurals name="digest_calls_count">
+        <item quantity="one">%1$d call</item>
+        <item quantity="other">%1$d calls</item>
+    </plurals>
+    <plurals name="digest_attention_count">
+        <item quantity="one">%1$d needs attention</item>
+        <item quantity="other">%1$d need attention</item>
+    </plurals>
+    <string name="digest_notable">Notable: %1$s</string>
+    <string name="digest_cached_banner">Offline — showing cached digest from %1$s</string>
+    <string name="digest_summary_pending">Summary pending</string>
+    <string name="digest_urgent_badge">%1$s urgency</string>
+    <string name="digest_action_items_heading">Action items</string>
+    <string name="digest_action_item">• %1$s</string>
+    <string name="digest_reason">Reason: %1$s</string>
+    <string name="digest_feedback_up">👍 Helpful</string>
+    <string name="digest_feedback_down">👎 Not helpful</string>
+    <string name="digest_feedback_saving">Saving…</string>
+    <string name="error_digest_server">Server rejected the request (HTTP %1$d).</string>
 </resources>
