@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
 fcm = { version = "0.1", path = "../adapters/fcm", features = ["client"] }
+livekit-adapter = { version = "0.1", path = "../adapters/livekit", features = ["client"] }
 memory = { version = "0.1", path = "../memory" }
 pii-guard = { version = "0.1", path = "../pii-guard" }
 policy = { version = "0.1", path = "../policy" }
@@ -32,6 +33,7 @@ futures-util = { version = "0.3.34", features = ["sink"] }
 jiff = { version = "1", features = ["serde"] }
 
 [dev-dependencies]
+base64 = "0.22"
 domain-core = { version = "0.1", path = "../domain-core" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
 tokio-tungstenite = "0.30.0"

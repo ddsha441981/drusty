@@ -17,6 +17,7 @@ use axum::Router;
 use policy::{ControlRegistry, ModeRegistry, ModeSnapshot};
 use ports::notify::Notify;
 use ports::pii_vault::PiiVault;
+use ports::voice_room::VoiceRoom;
 use ports::Task;
 use router::budget::{Config as BudgetConfig, Store as BudgetStore};
 use router::drain::{Config as DrainConfig, Tracker as DrainTracker};
@@ -44,12 +45,17 @@ pub mod providers;
 pub mod retention_job;
 pub mod routes;
 pub mod summary_job;
+pub mod voice_token;
 
 /// Personal tenant id seeded by the baseline migration (v1 single-user).
 pub const PERSONAL_TENANT: Uuid = Uuid::from_u128(1);
 
 /// Default request timeout for provider ping calls.
 pub const DEFAULT_PING_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Default voice-room join token lifetime (T-088, ADR-023): 90 s, inside the
+/// adapter's 60–120 s window.
+pub const DEFAULT_VOICE_TOKEN_TTL_SECS: u64 = 90;
 
 /// Maximum accepted JSON request body size (16 KiB).
 const MAX_BODY_BYTES: usize = 16 * 1024;
@@ -91,6 +97,7 @@ pub struct Config {
     ping_timeout: Duration,
     panel_dir: PathBuf,
     drain: DrainConfig,
+    voice_token_ttl: Duration,
 }
 
 impl fmt::Debug for Config {
@@ -101,6 +108,7 @@ impl fmt::Debug for Config {
             .field("ping_timeout", &self.ping_timeout)
             .field("panel_dir", &self.panel_dir)
             .field("drain", &self.drain)
+            .field("voice_token_ttl", &self.voice_token_ttl)
             .finish()
     }
 }
@@ -114,6 +122,7 @@ impl Config {
             ping_timeout: DEFAULT_PING_TIMEOUT,
             panel_dir: PathBuf::from("panel/dist"),
             drain: DrainConfig::default(),
+            voice_token_ttl: Duration::from_secs(DEFAULT_VOICE_TOKEN_TTL_SECS),
         }
     }
 
@@ -141,6 +150,18 @@ impl Config {
         self
     }
 
+    /// Overrides the voice-room join token lifetime (T-088). Values outside
+    /// the adapter's 60–120 s window are rejected at mint time.
+    pub fn with_voice_token_ttl(mut self, ttl: Duration) -> Self {
+        self.voice_token_ttl = ttl;
+        self
+    }
+
+    /// Voice-room join token lifetime (T-088).
+    pub fn voice_token_ttl(&self) -> Duration {
+        self.voice_token_ttl
+    }
+
     /// Loads `ADMIN_PASSWORD` from the environment for the personal tenant.
     pub fn from_env() -> Result<Self, Error> {
         let password = std::env::var("ADMIN_PASSWORD")
@@ -161,6 +182,12 @@ impl Config {
                 let parsed: DrainConfig = serde_json::from_str(trimmed)
                     .map_err(|_| Error::Config("KEY_DRAIN_CONFIG is not valid JSON"))?;
                 config = config.with_drain_config(parsed);
+            }
+        }
+        if let Ok(raw) = std::env::var("LIVEKIT_TOKEN_TTL_SECS") {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                config = config.with_voice_token_ttl(voice_token::parse_token_ttl(trimmed)?);
             }
         }
         Ok(config)
@@ -200,6 +227,12 @@ pub struct AppState {
     idempotency: Mutex<HashMap<(Uuid, String), (u16, serde_json::Value)>>,
     sessions: panel_auth::PanelAuth,
     live: live_feed::LiveHub,
+    voice_room: Option<VoiceRoomHandle>,
+}
+
+struct VoiceRoomHandle {
+    provider: Arc<dyn VoiceRoom>,
+    url: String,
 }
 
 impl AppState {
@@ -238,6 +271,7 @@ impl AppState {
             idempotency: Mutex::new(HashMap::new()),
             sessions: panel_auth::PanelAuth::new(),
             live: live_feed::LiveHub::new(),
+            voice_room: None,
         })
     }
 
@@ -251,6 +285,28 @@ impl AppState {
     pub fn with_notify(mut self, notify: Arc<dyn Notify>) -> Self {
         self.notify = Some(notify);
         self
+    }
+
+    /// Attaches the voice-room adapter and signaling URL used by the
+    /// `POST /calls/{call_id}/voice-token` endpoint (T-088, ADR-023).
+    pub fn with_voice_room(mut self, provider: Arc<dyn VoiceRoom>, url: impl Into<String>) -> Self {
+        self.voice_room = Some(VoiceRoomHandle {
+            provider,
+            url: url.into(),
+        });
+        self
+    }
+
+    pub(crate) fn voice_room(&self) -> Option<&Arc<dyn VoiceRoom>> {
+        self.voice_room.as_ref().map(|handle| &handle.provider)
+    }
+
+    pub(crate) fn voice_room_url(&self) -> Option<&str> {
+        self.voice_room.as_ref().map(|handle| handle.url.as_str())
+    }
+
+    pub(crate) fn voice_token_ttl(&self) -> Duration {
+        self.config.voice_token_ttl()
     }
 
     /// Owner push adapter, when configured (digest pushes disabled otherwise).
@@ -403,6 +459,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/calls/{call_id}/accept", post(actions::accept))
         .route("/calls/{call_id}/take-message", post(actions::take_message))
         .route("/calls/{call_id}/decline", post(actions::decline))
+        .route("/calls/{call_id}/voice-token", post(voice_token::mint))
         .route("/contacts", get(contacts::list))
         .route(
             "/contacts/sync",
