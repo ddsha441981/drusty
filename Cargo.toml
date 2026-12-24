@@ -17,6 +17,7 @@ members = [
     "crates/adapters/pg",
     "crates/adapters/fcm",
     "crates/adapters/exotel",
+    "crates/adapters/livekit",
 ]
 
 [workspace.package]
