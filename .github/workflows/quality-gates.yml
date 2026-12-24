@@ -40,6 +40,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: System deps for LiveKit WebRTC (glib headers)
+        run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev
       - name: G1 fmt
         run: cargo fmt --all --check
       - name: G2 clippy
@@ -68,6 +70,8 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: System deps for LiveKit WebRTC (glib headers)
+        run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev
       - name: install cargo-deny
         uses: taiki-e/install-action@v2
         with:
@@ -141,6 +145,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: System deps for LiveKit WebRTC (glib headers)
+        run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev
       # Harness/coverage steps stay skipped until T-032 lands the latency-harness binary.
       - name: Latency harness
         if: hashFiles('crates/**/src/bin/latency-harness.rs') != ''
