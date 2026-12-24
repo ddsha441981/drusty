@@ -14,6 +14,7 @@ pub mod swap;
 pub mod telemetry;
 #[cfg(test)]
 mod test_log;
+pub mod tts_pump;
 pub mod usage_meter;
 pub mod watchdog;
 pub mod webhook;

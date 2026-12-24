@@ -183,6 +183,16 @@ impl fmt::Display for LanguageMix {
     }
 }
 
+impl From<LanguageMix> for ports::tts::Language {
+    fn from(mix: LanguageMix) -> Self {
+        match mix {
+            LanguageMix::Hinglish => Self::Hinglish,
+            LanguageMix::Hindi => Self::Hindi,
+            LanguageMix::English => Self::English,
+        }
+    }
+}
+
 /// How much owner detail the agent may share in a mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -318,6 +328,12 @@ impl ModeConfig {
     /// the prompt text (`system_prompt` or `context_card`) changes.
     pub fn prompt_version(&self) -> String {
         prompt_version(&self.system_prompt, &self.context_card)
+    }
+
+    /// Builds provider-neutral TTS parameters from this mode's voice, rate and
+    /// language mix (T-028). The adapter applies changes on the next sentence.
+    pub fn tts_params(&self) -> ports::tts::VoiceParams {
+        ports::tts::VoiceParams::new(self.voice.clone(), self.language_mix.into(), self.rate)
     }
 }
 
@@ -835,5 +851,23 @@ mod tests {
 
         // Sentinel for a mode with no config row.
         assert_ne!(prompt_version("", ""), version);
+    }
+
+    #[test]
+    fn tts_params_map_voice_rate_and_language_mix() {
+        let mut cfg = config("normal", "prompt");
+        cfg.voice = "shubh_enhi_ads".to_owned();
+        cfg.rate = 1.15;
+        cfg.language_mix = LanguageMix::Hinglish;
+        let params = cfg.tts_params();
+        assert_eq!(params.voice, "shubh_enhi_ads");
+        assert_eq!(params.rate, 1.15);
+        assert_eq!(params.language, ports::tts::Language::Hinglish);
+        assert!(params.validate().is_ok());
+
+        cfg.language_mix = LanguageMix::Hindi;
+        assert_eq!(cfg.tts_params().language, ports::tts::Language::Hindi);
+        cfg.language_mix = LanguageMix::English;
+        assert_eq!(cfg.tts_params().language, ports::tts::Language::English);
     }
 }
