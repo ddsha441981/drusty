@@ -95,6 +95,18 @@ pub struct InboundParams {
     pub greeting: String,
 }
 
+/// Outbound call request that attaches a media stream once the callee answers
+/// (outbound AI calls and sandbox call checks — T-082).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamCall {
+    /// Callee number in E.164 that rings (provider `From` on connect calls).
+    pub to_number: String,
+    /// Caller ID (virtual number) shown to the callee.
+    pub caller_id: String,
+    /// WebSocket URL the provider streams media to after the call is answered.
+    pub stream_url: String,
+}
+
 /// Identity of the owner's companion-app VoIP client to dial for takeover (ADR-003).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppIdentity(String);
@@ -160,6 +172,15 @@ pub trait Telephony: Send + Sync {
 
     /// Dials the owner's companion-app VoIP identity and returns the new leg (ADR-003).
     async fn dial_app_identity(&self, id: &AppIdentity) -> Result<LegId>;
+
+    /// Places an outbound call whose answered media streams to `call.stream_url`,
+    /// returning the provider call identifier.
+    ///
+    /// Defaults to [`Error::Unsupported`] so adapters without outbound stream
+    /// calls opt in when they support it (T-082).
+    async fn place_stream_call(&self, _call: &StreamCall) -> Result<CallSid> {
+        Err(Error::Unsupported)
+    }
 
     /// Renders the loop-guard TwiML that routes an inbound call straight to the
     /// owner's companion-app VoIP leg — no screening, no media stream (ADR-003).
@@ -277,6 +298,31 @@ mod tests {
             Error::Unsupported.to_string(),
             "telephony operation not supported"
         );
+    }
+
+    #[test]
+    fn stream_call_carries_dial_and_stream_targets() {
+        let call = StreamCall {
+            to_number: "+919800000000".to_owned(),
+            caller_id: "08040000000".to_owned(),
+            stream_url: "wss://example.test/media".to_owned(),
+        };
+        assert_eq!(call.to_number, "+919800000000");
+        assert!(call.stream_url.starts_with("wss://"));
+    }
+
+    #[test]
+    fn place_stream_call_defaults_to_unsupported() {
+        let telephony: Arc<dyn Telephony> = Arc::new(MockTelephony);
+        let call = StreamCall {
+            to_number: "+919800000000".to_owned(),
+            caller_id: "08040000000".to_owned(),
+            stream_url: "wss://example.test/media".to_owned(),
+        };
+        assert!(matches!(
+            poll_now(telephony.place_stream_call(&call)),
+            Some(Err(Error::Unsupported))
+        ));
     }
 
     #[test]

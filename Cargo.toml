@@ -16,6 +16,7 @@ members = [
     "crates/adapters/ollama",
     "crates/adapters/pg",
     "crates/adapters/fcm",
+    "crates/adapters/exotel",
 ]
 
 [workspace.package]
