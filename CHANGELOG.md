@@ -1,4 +1,4 @@
-## Unreleased ([d5baa11..3f9a50f](https://github.com/ddsha441981/drusty/compare/d5baa11..3f9a50f))
+## Unreleased ([d5baa11..83501d0](https://github.com/ddsha441981/drusty/compare/d5baa11..83501d0))
 #### Bug Fixes
 - **(app)** pin lint old-target-api check for AGP 8.7 toolchain [T-067] - ([a00306f](https://github.com/ddsha441981/drusty/commit/a00306fcba15530623e46d9da591eafbe50f703c)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(ci)** install glib dev headers for livekit webrtc build [T-088] - ([20409e7](https://github.com/ddsha441981/drusty/commit/20409e7dcecb4e439ec6491468cbce0bfa5c588e)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -64,10 +64,12 @@
 - **(router)** mark T-018 done after QA pass [T-018] - ([1a91fae](https://github.com/ddsha441981/drusty/commit/1a91fae5640bab015e1bb1d091f02f6125869f8a)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** mark T-017 done after QA pass [T-017] - ([6709de1](https://github.com/ddsha441981/drusty/commit/6709de104dc33eb337b03f8fd3e48ae03603ca7b)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** mark T-016 done after QA pass [T-016] - ([24c59c0](https://github.com/ddsha441981/drusty/commit/24c59c0858605b37c45c1f144836859853841078)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(voice)** mark T-025 done after QA pass [T-025] - ([83501d0](https://github.com/ddsha441981/drusty/commit/83501d0fa8ac0a56182972c64635fa7840207785)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** mark T-001 done after QA pass [T-001] - ([98a9605](https://github.com/ddsha441981/drusty/commit/98a960557e25d831e151ca6b5a8016f77c2d0c94)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** add core purity grep gate script [T-001] - ([6c6639b](https://github.com/ddsha441981/drusty/commit/6c6639bbe82f394c7499e902ee05914aaf785a46)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** scaffold cargo workspace with crate skeletons [T-001] - ([f036f5e](https://github.com/ddsha441981/drusty/commit/f036f5efe5ad2fbb0d7868900f8b350e11b12263)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Documentation
+- **(changelog)** regenerate from conventional commits [T-090] - ([e2f2032](https://github.com/ddsha441981/drusty/commit/e2f203211aade19100dddaa0d2e257158f6efe84)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-089] - ([2ffe7d1](https://github.com/ddsha441981/drusty/commit/2ffe7d1e56187708748b855fdf8dab40dc14bcde)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-088] - ([ae6af70](https://github.com/ddsha441981/drusty/commit/ae6af701347e62fb6e1850fc9dbb802215305e3f)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-087] - ([935fd9e](https://github.com/ddsha441981/drusty/commit/935fd9e94c25aba4a1fec895db4d6922619f6a96)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -179,5 +181,7 @@
 - **(router)** candidate pool with fallback chain and chaos tests [T-018] - ([554c3d9](https://github.com/ddsha441981/drusty/commit/554c3d9ee376858333f2c7d7e3802fbf3ebe2b04)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** brain port with sse streaming adapter and typed errors [T-017] - ([d5c62d3](https://github.com/ddsha441981/drusty/commit/d5c62d3eba831a6e9701822558c7b98e51404c24)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** aes-gcm key vault with masked display and zeroization [T-016] - ([e851e17](https://github.com/ddsha441981/drusty/commit/e851e17bd585ffb41d19b8b56cda2171726e17e4)) - [@ddsha441981](https://github.com/ddsha441981)
+#### Spikes
+- **(voice)** tts shootout bulbul vs elevenlabs on hinglish fixtures [T-025] - ([c3b1815](https://github.com/ddsha441981/drusty/commit/c3b181539e09ef078c3bfbfcbc4617c7ffef7e6b)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Tests
 - **(app)** make login retry test deterministic with failing interceptor [T-067] - ([b586a1f](https://github.com/ddsha441981/drusty/commit/b586a1fb4d81688a27cad91c98c61fe5dac79691)) - [@ddsha441981](https://github.com/ddsha441981)
