@@ -17,7 +17,9 @@ use ports::voice_room::{
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
 
+use crate::identity::tenant_for;
 use crate::media::{AudioFrame, Outbound, SessionContext, SessionFactory};
+use crate::usage_meter::{ParticipantMeter, UsageSink};
 
 /// Participant identity the gateway bridge joins the call room as (ADR-023).
 pub const BRIDGE_IDENTITY: &str = "agent-bridge";
@@ -42,6 +44,14 @@ pub const JOIN_RETRY_DELAY: Duration = Duration::from_millis(250);
 /// blocks inbound processing or shutdown.
 const PUBLISH_TIMEOUT: Duration = Duration::from_millis(40);
 
+/// How often the bridge samples the room's participant count for
+/// participant-minute metering (T-090).
+const METER_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Upper bound on recording one session's usage after the room is closed, so a
+/// slow database never delays session end.
+const USAGE_RECORD_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// Errors produced while parsing bridge settings.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SettingsError {
@@ -53,17 +63,20 @@ pub enum SettingsError {
     OutOfRange,
 }
 
-/// Bridge settings (join-token lifetime).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Bridge settings (join-token lifetime and optional usage metering sink).
+#[derive(Clone)]
 pub struct Settings {
     /// Join-token lifetime; the voice-room adapter validates 60–120 s at mint.
     pub token_ttl: Duration,
+    /// Optional participant-minute usage sink; `None` disables metering.
+    pub usage: Option<Arc<dyn UsageSink>>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             token_ttl: Duration::from_secs(DEFAULT_TOKEN_TTL_SECS),
+            usage: None,
         }
     }
 }
@@ -134,7 +147,7 @@ pub async fn run(
         identity = %identity,
         "voice room bridge joined"
     );
-    bridge_io(bridge.as_mut(), inbound, outbound).await;
+    let participant_ms = bridge_io(bridge.as_mut(), inbound, outbound).await;
     if let Err(err) = bridge.close().await {
         tracing::warn!(
             call_sid = %ctx.call_sid,
@@ -143,7 +156,29 @@ pub async fn run(
             "voice room bridge close failed"
         );
     }
-    tracing::info!(call_sid = %ctx.call_sid, room = %room, "voice room bridge stopped");
+    if let Some(usage) = settings.usage.as_ref() {
+        let tenant = tenant_for(&ctx.tenant);
+        match tokio::time::timeout(
+            USAGE_RECORD_TIMEOUT,
+            usage.record(tenant, &ctx.call_sid, participant_ms),
+        )
+        .await
+        {
+            Ok(()) => {}
+            Err(_) => {
+                tracing::warn!(
+                    call_sid = %ctx.call_sid,
+                    "voice room usage record timed out"
+                );
+            }
+        }
+    }
+    tracing::info!(
+        call_sid = %ctx.call_sid,
+        room = %room,
+        participant_ms,
+        "voice room bridge stopped"
+    );
 }
 
 async fn join_with_retry(
@@ -190,13 +225,22 @@ async fn join_with_retry(
 enum Step {
     Inbound(Option<AudioFrame>),
     Remote(ports::voice_room::Result<Option<RoomAudioFrame>>),
+    Tick,
 }
 
+/// Relays audio until either side ends and returns the session's integrated
+/// participant-milliseconds (room participant count × time) for metering.
 async fn bridge_io(
     bridge: &mut dyn RoomBridge,
     mut inbound: mpsc::Receiver<AudioFrame>,
     outbound: mpsc::Sender<Outbound>,
-) {
+) -> u64 {
+    let mut meter = ParticipantMeter::new(tokio::time::Instant::now(), bridge.participant_count());
+    let mut tick = tokio::time::interval_at(
+        tokio::time::Instant::now() + METER_SAMPLE_INTERVAL,
+        METER_SAMPLE_INTERVAL,
+    );
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         // The caller stream is gone; drop any queued backlog and let the room close.
         if inbound.is_closed() {
@@ -209,11 +253,15 @@ async fn bridge_io(
             let remote = bridge.recv();
             tokio::pin!(remote);
             tokio::select! {
+                _ = tick.tick() => Step::Tick,
                 incoming = inbound.recv() => Step::Inbound(incoming),
                 frame = &mut remote => Step::Remote(frame),
             }
         };
         match step {
+            Step::Tick => {
+                meter.sample(tokio::time::Instant::now(), bridge.participant_count());
+            }
             Step::Inbound(Some(frame)) => {
                 let publish = bridge.publish(RoomAudioFrame::new(frame.pcm));
                 match tokio::time::timeout(PUBLISH_TIMEOUT, publish).await {
@@ -247,6 +295,7 @@ async fn bridge_io(
             }
         }
     }
+    meter.finish(tokio::time::Instant::now())
 }
 
 #[cfg(test)]
@@ -256,6 +305,8 @@ mod tests {
 
     use async_trait::async_trait;
     use ports::voice_room::{Error as RoomError, Result as RoomResult};
+
+    use ports::pii_vault::TenantId;
 
     use super::*;
     use crate::test_log::{capture_logs, captured_text};
@@ -269,6 +320,8 @@ mod tests {
         mint_error: Mutex<Option<RoomError>>,
         publish_error: Arc<Mutex<Option<RoomError>>>,
         publish_stall: Arc<Mutex<Option<Duration>>>,
+        close_error: Arc<Mutex<Option<RoomError>>>,
+        participants: Arc<AtomicUsize>,
         remote_rx: Mutex<Option<RemoteRx>>,
         published_tx: mpsc::UnboundedSender<Vec<i16>>,
         closed: Arc<AtomicUsize>,
@@ -279,6 +332,8 @@ mod tests {
         remote_rx: RemoteRx,
         publish_error: Arc<Mutex<Option<RoomError>>>,
         publish_stall: Arc<Mutex<Option<Duration>>>,
+        close_error: Arc<Mutex<Option<RoomError>>>,
+        participants: Arc<AtomicUsize>,
         closed: Arc<AtomicUsize>,
     }
 
@@ -310,7 +365,15 @@ mod tests {
 
         async fn close(&mut self) -> RoomResult<()> {
             self.closed.fetch_add(1, Ordering::SeqCst);
-            Ok(())
+            let error = self.close_error.lock().ok().and_then(|guard| guard.clone());
+            match error {
+                Some(err) => Err(err),
+                None => Ok(()),
+            }
+        }
+
+        fn participant_count(&self) -> u32 {
+            u32::try_from(self.participants.load(Ordering::SeqCst)).unwrap_or(u32::MAX)
         }
     }
 
@@ -353,6 +416,8 @@ mod tests {
                 remote_rx,
                 publish_error: Arc::clone(&self.publish_error),
                 publish_stall: Arc::clone(&self.publish_stall),
+                close_error: Arc::clone(&self.close_error),
+                participants: Arc::clone(&self.participants),
                 closed: Arc::clone(&self.closed),
             }))
         }
@@ -377,6 +442,8 @@ mod tests {
             mint_error: Mutex::new(None),
             publish_error: Arc::new(Mutex::new(None)),
             publish_stall: Arc::new(Mutex::new(None)),
+            close_error: Arc::new(Mutex::new(None)),
+            participants: Arc::new(AtomicUsize::new(2)),
             remote_rx: Mutex::new(Some(remote_rx)),
             published_tx,
             closed: Arc::clone(&closed),
@@ -730,5 +797,214 @@ mod tests {
             "full outbound queue must not block the bridge"
         );
         assert_eq!(closed.load(Ordering::SeqCst), 1);
+    }
+
+    struct MockSink {
+        calls: Mutex<Vec<(TenantId, String, u64)>>,
+    }
+
+    impl MockSink {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                calls: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn recorded(&self) -> Vec<(TenantId, String, u64)> {
+            self.calls
+                .lock()
+                .map(|guard| guard.clone())
+                .unwrap_or_default()
+        }
+    }
+
+    #[async_trait]
+    impl UsageSink for MockSink {
+        async fn record(&self, tenant: TenantId, call_sid: &str, participant_ms: u64) {
+            if let Ok(mut guard) = self.calls.lock() {
+                guard.push((tenant, call_sid.to_owned(), participant_ms));
+            }
+        }
+    }
+
+    fn settings_with_usage(sink: &Arc<MockSink>) -> Settings {
+        let usage: Arc<dyn UsageSink> = sink.clone();
+        Settings {
+            token_ttl: Duration::from_secs(DEFAULT_TOKEN_TTL_SECS),
+            usage: Some(usage),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn bridge_meters_participant_minutes_once_per_session() {
+        let Handles {
+            room: _room,
+            voice_room,
+            mut published_rx,
+            remote_tx: _remote_tx,
+            closed,
+        } = mock_room();
+        let sink = MockSink::new();
+        let app = factory(Arc::clone(&voice_room), settings_with_usage(&sink));
+        let (in_tx, in_rx) = mpsc::channel(8);
+        let (out_tx, _out_rx) = mpsc::channel(8);
+        let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+
+        assert!(in_tx.send(AudioFrame { pcm: vec![1, 2, 3] }).await.is_ok());
+        let published = tokio::time::timeout(Duration::from_secs(5), published_rx.recv()).await;
+        assert!(matches!(published, Ok(Some(ref pcm)) if *pcm == vec![1, 2, 3]));
+
+        // 2 participants (bridge + owner) for 2 minutes = 4 participant-minutes.
+        tokio::time::sleep(Duration::from_secs(120)).await;
+        drop(in_tx);
+        let joined = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(matches!(joined, Ok(Ok(()))));
+        assert_eq!(closed.load(Ordering::SeqCst), 1);
+
+        let recorded = sink.recorded();
+        assert_eq!(recorded.len(), 1, "one metering record per bridge session");
+        assert_eq!(recorded[0].0, TenantId::new(uuid::Uuid::from_u128(1)));
+        assert_eq!(recorded[0].1, "CA123");
+        assert_eq!(recorded[0].2, 240_000);
+        assert_eq!(crate::usage_meter::participant_minutes(recorded[0].2), 4);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn usage_recorded_once_across_join_retries() {
+        let Handles {
+            room,
+            voice_room,
+            mut published_rx,
+            remote_tx: _remote_tx,
+            closed: _closed,
+        } = mock_room();
+        room.join_failures.store(2, Ordering::SeqCst);
+        let sink = MockSink::new();
+        let app = factory(Arc::clone(&voice_room), settings_with_usage(&sink));
+        let (in_tx, in_rx) = mpsc::channel(8);
+        let (out_tx, _out_rx) = mpsc::channel(8);
+        let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+
+        assert!(in_tx.send(AudioFrame { pcm: vec![4, 5] }).await.is_ok());
+        let published = tokio::time::timeout(Duration::from_secs(5), published_rx.recv()).await;
+        assert!(matches!(published, Ok(Some(ref pcm)) if *pcm == vec![4, 5]));
+        if let Ok(joined) = room.joined.lock() {
+            assert_eq!(joined.len(), 3, "two failed joins + one successful join");
+        }
+
+        // 2 participants for 60 s = 2 participant-minutes, metered once.
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        drop(in_tx);
+        let done = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(matches!(done, Ok(Ok(()))));
+        let recorded = sink.recorded();
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0].2, 120_000);
+        assert_eq!(crate::usage_meter::participant_minutes(recorded[0].2), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn usage_not_recorded_when_join_attempts_exhausted_or_mint_fails() {
+        // Join never succeeds → nothing metered.
+        let Handles {
+            room,
+            voice_room,
+            remote_tx: _remote_tx,
+            closed: _closed,
+            ..
+        } = mock_room();
+        room.join_failures.store(
+            usize::try_from(JOIN_ATTEMPTS).unwrap_or(0),
+            Ordering::SeqCst,
+        );
+        let sink = MockSink::new();
+        let app = factory(Arc::clone(&voice_room), settings_with_usage(&sink));
+        let (in_tx, in_rx) = mpsc::channel(8);
+        let (out_tx, _out_rx) = mpsc::channel(8);
+        let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+        drop(in_tx);
+        let done = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(matches!(done, Ok(Ok(()))));
+        assert!(sink.recorded().is_empty());
+
+        // Mint fails → nothing metered.
+        let Handles {
+            room,
+            voice_room,
+            remote_tx: _remote_tx,
+            closed: _closed,
+            ..
+        } = mock_room();
+        if let Ok(mut guard) = room.mint_error.lock() {
+            *guard = Some(RoomError::AuthFailed);
+        }
+        let app = factory(Arc::clone(&voice_room), settings_with_usage(&sink));
+        let (_in_tx, in_rx) = mpsc::channel(8);
+        let (out_tx, _out_rx) = mpsc::channel(8);
+        let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+        let done = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(matches!(done, Ok(Ok(()))));
+        assert!(sink.recorded().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn usage_recorded_once_when_room_close_fails() {
+        let Handles {
+            room,
+            voice_room,
+            mut published_rx,
+            remote_tx: _remote_tx,
+            closed,
+        } = mock_room();
+        if let Ok(mut guard) = room.close_error.lock() {
+            *guard = Some(RoomError::Disconnected);
+        }
+        let sink = MockSink::new();
+        let app = factory(Arc::clone(&voice_room), settings_with_usage(&sink));
+        let (in_tx, in_rx) = mpsc::channel(8);
+        let (out_tx, _out_rx) = mpsc::channel(8);
+        let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+        assert!(in_tx.send(AudioFrame { pcm: vec![1] }).await.is_ok());
+        let published = tokio::time::timeout(Duration::from_secs(5), published_rx.recv()).await;
+        assert!(matches!(published, Ok(Some(ref pcm)) if *pcm == vec![1]));
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        drop(in_tx);
+        let done = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(matches!(done, Ok(Ok(()))));
+        assert_eq!(closed.load(Ordering::SeqCst), 1);
+        let recorded = sink.recorded();
+        assert_eq!(recorded.len(), 1, "close failure must not drop metering");
+        assert_eq!(recorded[0].2, 60_000);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reconnect_records_each_session_once_without_double_count() {
+        let sink = MockSink::new();
+        for _session in 0..2 {
+            let Handles {
+                room: _room,
+                voice_room,
+                mut published_rx,
+                remote_tx: _remote_tx,
+                closed,
+            } = mock_room();
+            let app = factory(Arc::clone(&voice_room), settings_with_usage(&sink));
+            let (in_tx, in_rx) = mpsc::channel(8);
+            let (out_tx, _out_rx) = mpsc::channel(8);
+            let handle = tokio::spawn(app(ctx(), in_rx, out_tx));
+            assert!(in_tx.send(AudioFrame { pcm: vec![7] }).await.is_ok());
+            let published = tokio::time::timeout(Duration::from_secs(5), published_rx.recv()).await;
+            assert!(matches!(published, Ok(Some(ref pcm)) if *pcm == vec![7]));
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            drop(in_tx);
+            let done = tokio::time::timeout(Duration::from_secs(5), handle).await;
+            assert!(matches!(done, Ok(Ok(()))));
+            assert_eq!(closed.load(Ordering::SeqCst), 1);
+        }
+        let recorded = sink.recorded();
+        assert_eq!(recorded.len(), 2, "one record per reconnected session");
+        assert!(recorded
+            .iter()
+            .all(|(_, call_sid, ms)| { call_sid == "CA123" && *ms == 120_000 }));
     }
 }

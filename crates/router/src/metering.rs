@@ -203,6 +203,9 @@ pub async fn drain_stream(mut stream: TokenStream) -> (String, u32) {
 }
 
 /// Aggregation query: usage summed by UTC day, task and provider.
+///
+/// Non-token rows (`task = 'voice_room'`, T-090) store participant-minutes in
+/// `in_tok`, leave `out_tok` at 0 and have no provider row (shown as `-`).
 pub async fn report(pool: &PgPool, tenant_id: Uuid) -> Result<Vec<ReportRow>, Error> {
     let rows = sqlx::query(
         "SELECT to_char(date_trunc('day', u.ts AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day, \
