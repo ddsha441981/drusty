@@ -37,5 +37,17 @@ export function buildScopeRows(view: BudgetView): ScopeRow[] {
       monthlyCap: caps?.monthly_usd ?? null,
     });
   }
+  // Spend-only tasks (for example voice_room, which is not cap-able) still
+  // appear on the budget page with no caps.
+  for (const spend of view.spend.tasks) {
+    if (spend.task === 'tenant' || view.tasks.includes(spend.task)) continue;
+    rows.push({
+      scope: spend.task,
+      dailySpent: spend.daily_spent_usd,
+      monthlySpent: spend.monthly_spent_usd,
+      dailyCap: null,
+      monthlyCap: null,
+    });
+  }
   return rows;
 }

@@ -189,6 +189,13 @@ pub trait RoomBridge: Send {
 
     /// Leaves the room and releases the connection.
     async fn close(&mut self) -> Result<()>;
+
+    /// Returns the number of participants currently in the room, including
+    /// this bridge (at least 1 once joined).
+    ///
+    /// Sampled by the gateway for participant-minute metering (T-090); must be
+    /// cheap and non-blocking.
+    fn participant_count(&self) -> u32;
 }
 
 #[cfg(test)]
@@ -222,6 +229,10 @@ mod tests {
         async fn close(&mut self) -> Result<()> {
             self.closed = true;
             Ok(())
+        }
+
+        fn participant_count(&self) -> u32 {
+            2
         }
     }
 
@@ -369,6 +380,7 @@ mod tests {
             Some(Ok(Some(frame))) if frame.samples() == [1, -1, 2, -2]
         ));
         assert!(matches!(poll_now(bridge.recv()), Some(Ok(None))));
+        assert_eq!(bridge.participant_count(), 2);
         assert!(matches!(poll_now(bridge.close()), Some(Ok(()))));
     }
 

@@ -181,6 +181,13 @@ impl RoomBridge for Bridge {
             Err(err) => Err(map_room_error(err)),
         }
     }
+
+    fn participant_count(&self) -> u32 {
+        // The local bridge participant plus every remote participant in the
+        // room (owner app, optional observer).
+        let remote = self.room.remote_participants().len();
+        1_u32.saturating_add(u32::try_from(remote).unwrap_or(u32::MAX))
+    }
 }
 
 fn spawn_audio_pump(track: RtcAudioTrack, tx: mpsc::Sender<AudioFrame>) {

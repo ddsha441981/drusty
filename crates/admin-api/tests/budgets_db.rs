@@ -370,3 +370,44 @@ async fn budgets_put_validates_hot_reloads_and_persists() -> Result<(), Box<dyn 
     cleanup(&pool, tenant).await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn budgets_spend_view_includes_voice_room_without_changing_caps(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Ok(database_url) = std::env::var("DATABASE_URL") else {
+        return Ok(());
+    };
+    let pool = PgPool::connect(&database_url).await?;
+    let tenant = seed_tenant(&pool, "budgets-voice-room-test").await?;
+    let master = MasterKey::from_base64(MASTER_B64)?;
+    let state =
+        Arc::new(AppState::new(pool.clone(), master, Config::new(ADMIN_PASSWORD, tenant)).await?);
+    let app = router(state);
+    let bearer = Some(ADMIN_PASSWORD);
+
+    insert_usage(&pool, tenant, "brain", "1.5", false).await?;
+    insert_usage(&pool, tenant, "voice_room", "0.04", false).await?;
+
+    let (status, bytes) = send(&app, Method::GET, "/budgets", bearer, None).await?;
+    assert_eq!(status, StatusCode::OK);
+    let body = parse(&bytes)?;
+    // Per-task cap slugs stay brain/classify/summary/embed — existing caps
+    // validation and panel form are unchanged.
+    assert_eq!(
+        body["tasks"],
+        json!(["brain", "classify", "summary", "embed"])
+    );
+    // Dynamic spend breakdown includes voice_room rows (T-090).
+    let tasks = body["spend"]["tasks"]
+        .as_array()
+        .ok_or("spend tasks array")?;
+    assert_eq!(tasks.len(), 2);
+    assert_eq!(tasks[0]["task"], "brain");
+    assert_eq!(tasks[1]["task"], "voice_room");
+    assert!(approx(&tasks[1]["daily_spent_usd"], 0.04));
+    assert!(approx(&tasks[1]["monthly_spent_usd"], 0.04));
+    assert!(approx(&body["spend"]["monthly_spent_usd"], 1.54));
+
+    cleanup(&pool, tenant).await?;
+    Ok(())
+}

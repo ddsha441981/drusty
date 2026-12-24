@@ -15,6 +15,7 @@ use gateway::identity::{ContactLabels, MemoryLabels, PgLabels};
 use gateway::media;
 use gateway::room_bridge;
 use gateway::telemetry;
+use gateway::usage_meter::{self, PgMeter};
 use gateway::webhook::{self, InboundState, DEFAULT_OWNER_APP_IDENTITY};
 use pii_guard::{MasterKey, PiiVault, Vault};
 use ports::telephony::AppIdentity;
@@ -46,6 +47,7 @@ async fn main() {
     let auth_token = twilio_config.auth_token().to_owned();
     let account_sid = twilio_config.account_sid().to_owned();
     let (pii, labels, pool) = build_identity().await;
+    let usage_pool = pool.clone();
     let state = InboundState {
         telephony: Arc::new(twilio::Client::new(twilio_config)),
         auth_token,
@@ -100,6 +102,13 @@ async fn main() {
         },
         Err(_) => Duration::from_secs(room_bridge::DEFAULT_TOKEN_TTL_SECS),
     };
+    let usage_settings = match usage_meter::Settings::from_env() {
+        Ok(settings) => settings,
+        Err(err) => {
+            tracing::error!(%err, "invalid LiveKit metering config");
+            std::process::exit(1);
+        }
+    };
     tracing::info!(%addr, echo_delay_ms, "listening");
     let mut app = health::router()
         .merge(webhook::router(state.clone()))
@@ -108,8 +117,10 @@ async fn main() {
             echo_delay_ms,
         ))));
     if let Some(voice_room) = voice_room {
+        let usage = usage_pool.map(|pool| PgMeter::into_sink(pool, usage_settings));
         let settings = room_bridge::Settings {
             token_ttl: bridge_ttl,
+            usage,
         };
         app = app.merge(exotel_media::router(room_bridge::factory(
             voice_room, settings,
