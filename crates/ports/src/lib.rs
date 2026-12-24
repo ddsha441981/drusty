@@ -6,6 +6,7 @@ pub mod brain;
 pub mod notify;
 pub mod pii_vault;
 pub mod telephony;
+pub mod tts;
 pub mod voice_room;
 
 pub use brain::{
@@ -14,5 +15,10 @@ pub use brain::{
 };
 
 pub use notify::{Error as NotifyError, Notification, Notify};
+
+pub use tts::{
+    AudioChunk, AudioStream, Error as TtsError, Language as TtsLanguage, Request as TtsRequest,
+    Tts, VoiceParams,
+};
 
 pub use voice_room::VoiceRoom;

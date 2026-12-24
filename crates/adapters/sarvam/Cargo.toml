@@ -13,3 +13,46 @@ workspace = true
 [features]
 # Provider implementation + dependencies land behind opt-in features (default-off).
 default = []
+# In-memory TTS recording double for tests (no network dependencies).
+mock = [
+    "dep:async-trait",
+    "dep:futures-util",
+    "dep:ports",
+    "dep:thiserror",
+]
+# Environment config + streaming Bulbul v4 Flash TTS client over WebSocket; includes the mock.
+client = [
+    "mock",
+    "dep:base64",
+    "dep:rustls",
+    "dep:serde_json",
+    "dep:tokio",
+    "dep:tokio-tungstenite",
+]
+
+[dependencies]
+async-trait = { version = "0.1", optional = true }
+base64 = { version = "0.22", optional = true }
+futures-util = { version = "0.3.34", optional = true }
+ports = { version = "0.1", path = "../../ports", optional = true }
+# Direct dep enables the ring CryptoProvider when sarvam is built standalone.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+serde_json = { version = "1", optional = true }
+thiserror = { version = "2", optional = true }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"], optional = true }
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-native-roots"], optional = true }
+
+[dev-dependencies]
+base64 = "0.22"
+futures-util = "0.3.34"
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-tungstenite = "0.30.0"
+
+[[test]]
+name = "tts_stream"
+required-features = ["client"]
+
+[[test]]
+name = "live_tts"
+required-features = ["client"]
