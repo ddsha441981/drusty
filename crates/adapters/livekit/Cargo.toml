@@ -1,0 +1,47 @@
+[package]
+name = "livekit-adapter"
+description = "LiveKit room adapter (implements ports::VoiceRoom; room bridge, T-087)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Provider implementation + SDK dependencies land behind opt-in features (default-off).
+default = []
+# Environment config, token mint, resampler and VoiceRoom impl over the LiveKit Rust SDK.
+client = [
+    "dep:async-trait",
+    "dep:base64",
+    "dep:futures-util",
+    "dep:hmac",
+    "dep:livekit-sdk",
+    "dep:ports",
+    "dep:serde_json",
+    "dep:sha2",
+    "dep:thiserror",
+    "dep:tokio",
+]
+
+[dependencies]
+async-trait = { version = "0.1", optional = true }
+base64 = { version = "0.22", optional = true }
+futures-util = { version = "0.3.34", optional = true }
+hmac = { version = "0.12", optional = true }
+livekit-sdk = { package = "livekit", version = "0.15", optional = true, features = ["rustls-tls-native-roots"] }
+ports = { version = "0.1", path = "../../ports", optional = true }
+serde_json = { version = "1", optional = true }
+sha2 = { version = "0.10", optional = true }
+thiserror = { version = "2", optional = true }
+tokio = { version = "1", features = ["macros", "rt", "sync"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[[test]]
+name = "live_join"
+required-features = ["client"]
