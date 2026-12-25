@@ -328,6 +328,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "brain"
+version = "0.1.0"
+dependencies = [
+ "domain-core",
+ "pii-guard",
+ "policy",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

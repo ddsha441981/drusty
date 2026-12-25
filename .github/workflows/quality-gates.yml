@@ -65,6 +65,8 @@ jobs:
         run: cargo sqlx prepare --check
       - name: G3 tests (unit + integration + chaos)
         run: cargo test --workspace
+      - name: G9 injection corpus (blocking for brain/prompt changes)
+        run: cargo test -p brain --test injection_corpus -- --nocapture
 
   security:
     name: G5 deps + G6 secrets

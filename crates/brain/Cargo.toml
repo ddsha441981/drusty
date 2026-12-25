@@ -1,0 +1,21 @@
+[package]
+name = "brain"
+description = "Adversarial injection corpus and prompt-guard gate (T-075; G9)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+policy = { version = "0.1", path = "../policy" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+domain-core = { version = "0.1", path = "../domain-core" }
+pii-guard = { version = "0.1", path = "../pii-guard" }

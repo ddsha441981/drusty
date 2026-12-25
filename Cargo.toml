@@ -6,6 +6,7 @@ members = [
     "crates/router",
     "crates/pii-guard",
     "crates/policy",
+    "crates/brain",
     "crates/memory",
     "crates/gateway",
     "crates/admin-api",
