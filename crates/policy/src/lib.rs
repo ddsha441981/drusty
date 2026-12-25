@@ -10,6 +10,7 @@ pub mod events;
 pub mod flow;
 pub mod guard;
 pub mod modes;
+pub mod tier1;
 pub mod tools;
 
 pub use actions::{
@@ -34,11 +35,18 @@ pub use flow::{
 pub use guard::{
     render_mode_prompt, render_mode_prompt_with_history, AvailabilityConfig, NightGuardConfig,
     NightGuardError, NightGuardNotification, NightGuardOutcome, AVAILABILITY_HARD_RULE,
+    NO_DETAILS_HARD_RULE,
 };
 pub use modes::{
     load_configs, next_change, prompt_version, DetailSharing, LanguageMix, ModeConfig, ModeError,
     ModeKind, ModePolicy, ModeRegistry, ModeSnapshot, TransferMode, DEFAULT_CALLER_MEMORY_DEPTH,
     DEFAULT_PERSONA_NAME, MAX_CALLER_MEMORY_DEPTH,
+};
+pub use tier1::{
+    active_mode, anonymous_config, anonymous_policy, anonymous_system_prompt, initial_mode,
+    normal_config, normal_policy, render_session_prompt, render_state_prompt, RefusalCategory,
+    SessionPromptError, ANONYMOUS_CONTEXT_CARD, ANONYMOUS_HARD_RULE, NORMAL_CONTEXT_CARD,
+    NORMAL_SYSTEM_PROMPT, TIER1_VOICE,
 };
 pub use tools::{
     check_policy, tool_schema, ActionEvent, ActionLayer, ActionOutcome, NotifyKind, SchemaError,

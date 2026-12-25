@@ -4,7 +4,8 @@
 //! without replacing the existing snapshot. Skips without `DATABASE_URL`.
 
 use policy::{
-    load_configs, DetailSharing, LanguageMix, ModeKind, ModePolicy, ModeRegistry, TransferMode,
+    anonymous_config, load_configs, normal_config, DetailSharing, LanguageMix, ModeKind,
+    ModePolicy, ModeRegistry, TransferMode,
 };
 use ports::pii_vault::TenantId;
 use sqlx::PgPool;
@@ -58,6 +59,15 @@ async fn modes_db_registry_seed_custom_and_malformed_policy(
     if let Some(anon) = snapshot.get(ModeKind::Anonymous) {
         assert_eq!(anon.policy.detail_sharing, DetailSharing::None);
         assert!(!anon.policy.schedule_callback);
+        assert_eq!(anon.policy.caller_memory_depth, 0);
+        let expected = anonymous_config();
+        assert!(expected.is_ok());
+        if let Ok(expected) = expected {
+            assert_eq!(anon.system_prompt, expected.system_prompt);
+            assert_eq!(anon.context_card, expected.context_card);
+            assert_eq!(anon.voice, expected.voice);
+            assert_eq!(anon.policy, expected.policy);
+        }
     }
     if let Some(spam) = snapshot.get(ModeKind::Spam) {
         assert_eq!(spam.policy.detail_sharing, DetailSharing::None);
@@ -84,6 +94,14 @@ async fn modes_db_registry_seed_custom_and_malformed_policy(
     }
     // Values round-trip through the strict policy schema.
     if let Some(normal) = snapshot.get(ModeKind::Normal) {
+        let expected = normal_config();
+        assert!(expected.is_ok());
+        if let Ok(expected) = expected {
+            assert_eq!(normal.system_prompt, expected.system_prompt);
+            assert_eq!(normal.context_card, expected.context_card);
+            assert_eq!(normal.voice, expected.voice);
+            assert_eq!(normal.policy, expected.policy);
+        }
         let policy = ModePolicy {
             detail_sharing: normal.policy.detail_sharing,
             transfer: normal.policy.transfer,
