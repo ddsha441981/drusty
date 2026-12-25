@@ -29,6 +29,13 @@ pub const FALLBACK_TIMEOUT_SECS: u32 = 20;
 /// Action URL the `<Record>` verb posts to when the recording ends.
 pub const VOICEMAIL_ACTION: &str = "/telephony/voicemail";
 
+/// Builds the static failsafe TwiML document (dial the owner app VoIP leg,
+/// then capture voicemail — never a PSTN `<Number>`, ADR-003). Shared by the
+/// `FallbackUrl` route and inbound hard-failure answers (T-052).
+pub fn failsafe_twiml(identity: &ports::telephony::AppIdentity) -> TwiML {
+    twilio::twiml::failsafe(identity, FALLBACK_TIMEOUT_SECS, VOICEMAIL_ACTION)
+}
+
 #[derive(Clone)]
 struct Inner {
     fallback_twiml: TwiML,
@@ -39,11 +46,7 @@ struct Inner {
 /// Router exposing the fallback and voicemail action routes.
 pub fn router(state: InboundState) -> Router {
     let inner = Inner {
-        fallback_twiml: twilio::twiml::failsafe(
-            &state.owner_app_identity,
-            FALLBACK_TIMEOUT_SECS,
-            VOICEMAIL_ACTION,
-        ),
+        fallback_twiml: failsafe_twiml(&state.owner_app_identity),
         auth_token: state.auth_token,
         public_url: state.public_url,
     };
@@ -57,6 +60,7 @@ pub fn router(state: InboundState) -> Router {
 async fn fallback(State(inner): State<Inner>) -> Response {
     tracing::info!(
         event = "fallback_twiml_served",
+        source = "fallback_url",
         "failsafe fallback twiml served"
     );
     twiml_response(inner.fallback_twiml.clone())

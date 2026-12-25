@@ -98,6 +98,7 @@ pub struct Config {
     panel_dir: PathBuf,
     drain: DrainConfig,
     voice_token_ttl: Duration,
+    gateway_health_url: Option<String>,
 }
 
 impl fmt::Debug for Config {
@@ -109,6 +110,7 @@ impl fmt::Debug for Config {
             .field("panel_dir", &self.panel_dir)
             .field("drain", &self.drain)
             .field("voice_token_ttl", &self.voice_token_ttl)
+            .field("gateway_health_url", &self.gateway_health_url)
             .finish()
     }
 }
@@ -123,6 +125,7 @@ impl Config {
             panel_dir: PathBuf::from("panel/dist"),
             drain: DrainConfig::default(),
             voice_token_ttl: Duration::from_secs(DEFAULT_VOICE_TOKEN_TTL_SECS),
+            gateway_health_url: None,
         }
     }
 
@@ -162,6 +165,23 @@ impl Config {
         self.voice_token_ttl
     }
 
+    /// Overrides the gateway `/health` URL polled for watchdog state (T-052).
+    pub fn with_gateway_health_url(mut self, url: impl Into<String>) -> Self {
+        let url = url.into();
+        let trimmed = url.trim();
+        self.gateway_health_url = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_owned())
+        };
+        self
+    }
+
+    /// Gateway `/health` URL for watchdog state, when configured (T-052).
+    pub fn gateway_health_url(&self) -> Option<&str> {
+        self.gateway_health_url.as_deref()
+    }
+
     /// Loads `ADMIN_PASSWORD` from the environment for the personal tenant.
     pub fn from_env() -> Result<Self, Error> {
         let password = std::env::var("ADMIN_PASSWORD")
@@ -188,6 +208,12 @@ impl Config {
             let trimmed = raw.trim();
             if !trimmed.is_empty() {
                 config = config.with_voice_token_ttl(voice_token::parse_token_ttl(trimmed)?);
+            }
+        }
+        if let Ok(raw) = std::env::var("GATEWAY_HEALTH_URL") {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                config = config.with_gateway_health_url(trimmed);
             }
         }
         Ok(config)
@@ -316,6 +342,16 @@ impl AppState {
 
     pub(crate) fn pool(&self) -> &PgPool {
         &self.pool
+    }
+
+    /// Shared HTTP client (provider pings; gateway health poll, T-052).
+    pub(crate) fn http(&self) -> &reqwest::Client {
+        &self.http
+    }
+
+    /// Gateway `/health` URL for watchdog state, when configured (T-052).
+    pub(crate) fn gateway_health_url(&self) -> Option<&str> {
+        self.config.gateway_health_url()
     }
 
     /// Encrypted provider key store used by the summary job (T-055).

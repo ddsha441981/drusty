@@ -115,6 +115,12 @@ pub struct Config {
     pub vad_endpoint_silence_ms: u64,
     /// Optional path to a Silero VAD ONNX model overriding the embedded asset.
     pub vad_model_path: Option<String>,
+    /// Latency watchdog rolling p95 budget in milliseconds (T-052).
+    pub watchdog_budget_ms: u64,
+    /// Continuous over-budget duration before watchdog pass-through engages (T-052).
+    pub watchdog_sustain_secs: u64,
+    /// Latency watchdog rolling window capacity in samples (T-052).
+    pub watchdog_window: usize,
 }
 
 impl Config {
@@ -132,6 +138,18 @@ impl Config {
             vad_min_speech_ms: DEFAULT_VAD_MIN_SPEECH_MS,
             vad_endpoint_silence_ms: DEFAULT_VAD_ENDPOINT_SILENCE_MS,
             vad_model_path: None,
+            watchdog_budget_ms: crate::watchdog::BUDGET_MS,
+            watchdog_sustain_secs: crate::watchdog::DEFAULT_SUSTAIN_SECS,
+            watchdog_window: crate::watchdog::DEFAULT_WINDOW,
+        }
+    }
+
+    /// Builds the latency watchdog configuration from the resolved config (T-052).
+    pub fn watchdog_config(&self) -> crate::watchdog::Config {
+        crate::watchdog::Config {
+            budget_ms: self.watchdog_budget_ms,
+            window: self.watchdog_window,
+            sustain: std::time::Duration::from_secs(self.watchdog_sustain_secs),
         }
     }
 
@@ -169,6 +187,15 @@ impl Config {
         }
         if let Some(v) = &overlay.vad_model_path {
             self.vad_model_path = Some(v.clone());
+        }
+        if let Some(v) = overlay.watchdog_budget_ms {
+            self.watchdog_budget_ms = v;
+        }
+        if let Some(v) = overlay.watchdog_sustain_secs {
+            self.watchdog_sustain_secs = v;
+        }
+        if let Some(v) = overlay.watchdog_window {
+            self.watchdog_window = v;
         }
         for (mode, overlay) in &overlay.mode_copy {
             let entry = self.mode_copy.entry(mode.clone()).or_default();
@@ -271,6 +298,12 @@ pub struct Overlay {
     pub vad_endpoint_silence_ms: Option<u64>,
     /// Overrides [`Config::vad_model_path`].
     pub vad_model_path: Option<String>,
+    /// Overrides [`Config::watchdog_budget_ms`] (T-052).
+    pub watchdog_budget_ms: Option<u64>,
+    /// Overrides [`Config::watchdog_sustain_secs`] (T-052).
+    pub watchdog_sustain_secs: Option<u64>,
+    /// Overrides [`Config::watchdog_window`] (T-052).
+    pub watchdog_window: Option<usize>,
 }
 
 impl Overlay {
@@ -412,6 +445,9 @@ mod tests {
         assert_eq!(c.vad_min_speech_ms, 64);
         assert_eq!(c.vad_endpoint_silence_ms, 224);
         assert_eq!(c.vad_model_path, None);
+        assert_eq!(c.watchdog_budget_ms, 3000);
+        assert_eq!(c.watchdog_sustain_secs, 120);
+        assert_eq!(c.watchdog_window, 100);
         assert!(c.greeting.contains("AI assistant"));
     }
 
@@ -464,6 +500,20 @@ mod tests {
             ..Overlay::default()
         }]);
         assert_eq!(resolved.sentence_max_chars, 120);
+    }
+
+    #[test]
+    fn watchdog_overlay_applies_and_builds_config() {
+        let resolved = resolve(&[Overlay {
+            watchdog_budget_ms: Some(2500),
+            watchdog_sustain_secs: Some(60),
+            watchdog_window: Some(50),
+            ..Overlay::default()
+        }]);
+        let watchdog = resolved.watchdog_config();
+        assert_eq!(watchdog.budget_ms, 2500);
+        assert_eq!(watchdog.sustain, std::time::Duration::from_secs(60));
+        assert_eq!(watchdog.window, 50);
     }
 
     #[test]

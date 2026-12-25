@@ -128,7 +128,7 @@ async fn inbound(
             Ok(twiml) => twiml_response(twiml),
             Err(err) => {
                 tracing::error!(call_sid = %call_sid, error = %err, "loop-guard twiml render failed");
-                reject("telephony_error", StatusCode::INTERNAL_SERVER_ERROR)
+                hard_failure_fallback(&state, &call_sid, "loop_guard_telephony_error")
             }
         };
     }
@@ -148,7 +148,7 @@ async fn inbound(
     );
 
     let Some(stream_url) = stream_url(&state.public_url, &call_sid) else {
-        return reject("invalid_public_url", StatusCode::INTERNAL_SERVER_ERROR);
+        return hard_failure_fallback(&state, &call_sid, "invalid_public_url");
     };
 
     let greeting = state.config.current().greeting.clone();
@@ -184,9 +184,28 @@ async fn inbound(
         }
         Err(err) => {
             tracing::error!(call_sid = %call_sid, error = %err, "inbound twiml render failed");
-            reject("telephony_error", StatusCode::INTERNAL_SERVER_ERROR)
+            hard_failure_fallback(&state, &call_sid, "telephony_error")
         }
     }
+}
+
+/// Answers a gateway hard failure with the static failsafe fallback TwiML
+/// (T-052, ADR-003) instead of a bare 500, so the caller still reaches the
+/// owner app VoIP leg / voicemail. The document is static and PII-free; the
+/// `FallbackUrl` route remains for gateway-down/timeout cases.
+fn hard_failure_fallback(
+    state: &InboundState,
+    call_sid: &CallSid,
+    reason: &'static str,
+) -> Response {
+    tracing::warn!(
+        call_sid = %call_sid,
+        event = "fallback_twiml_served",
+        reason,
+        hard_failure = true,
+        "gateway hard failure; serving failsafe fallback twiml"
+    );
+    twiml_response(crate::fallback::failsafe_twiml(&state.owner_app_identity))
 }
 
 pub(crate) fn twiml_response(twiml: TwiML) -> Response {
@@ -278,8 +297,10 @@ fn stream_params(caller: &CallerContext) -> BTreeMap<String, String> {
 
 #[cfg(test)]
 mod tests {
+    use async_trait::async_trait;
     use axum::body::Body;
     use axum::http::Request;
+    use ports::telephony::{AudioRef, InboundParams, LegId, Result as TelephonyResult};
     use tower::ServiceExt;
 
     use super::*;
@@ -294,6 +315,31 @@ mod tests {
     const MISSING_CALL_SID_SIG: &str = "mtBiaucowJXlgg0axhysPScSCpE=";
     const BAD_CALL_SID_SIG: &str = "7OE64TbT5HIU/kQEVswngwb5/AY=";
     const EMPTY_CALL_SID_SIG: &str = "9zeEjCr083yvQRmAVdXPD7HaY24=";
+    // Valid signature for http://gateway.test/telephony/voice/inbound with
+    // the base params; used to reach the invalid_public_url hard-failure path.
+    const HTTP_PUBLIC_URL_SIG: &str = "N/KjSOQA1GQ5MgqWRNlpRSF2kcU=";
+    const FALLBACK_TWIML: &str = "<Response><Dial timeout=\"20\"><Client>owner-app</Client></Dial><Record transcribe=\"false\" action=\"/telephony/voicemail\"/></Response>";
+
+    struct FailingTelephony;
+
+    #[async_trait]
+    impl Telephony for FailingTelephony {
+        async fn inbound_twiml(&self, _p: &InboundParams) -> TelephonyResult<TwiML> {
+            Err(ports::telephony::Error::Timeout)
+        }
+
+        async fn dial_app_identity(&self, _id: &AppIdentity) -> TelephonyResult<LegId> {
+            Err(ports::telephony::Error::Unsupported)
+        }
+
+        async fn hangup(&self, _call: &CallSid) -> TelephonyResult<()> {
+            Ok(())
+        }
+
+        async fn play_to_owner_leg(&self, _leg: LegId, _audio: AudioRef) -> TelephonyResult<()> {
+            Ok(())
+        }
+    }
 
     fn state_with(public_url: &str) -> Option<InboundState> {
         state_with_owner(public_url, None)
@@ -694,6 +740,78 @@ mod tests {
                 if body.contains("<Say language=\"hi-IN\">Namaste, ye call ek AI assistant dwara record ki ja rahi hai.")
                     && body.contains("</Say><Connect><Stream")
         ));
+    }
+
+    #[tokio::test]
+    async fn hard_failure_invalid_public_url_serves_fallback_twiml() {
+        capture_logs();
+        let Some(state) = state_with("http://gateway.test") else {
+            return;
+        };
+        let result = post_with(state, &base_params(), Some(HTTP_PUBLIC_URL_SIG)).await;
+        assert!(matches!(
+            &result,
+            Ok((StatusCode::OK, _, body)) if body == FALLBACK_TWIML
+        ));
+        let logs = captured_text();
+        let line = logs
+            .lines()
+            .find(|line| line.contains("\"reason\":\"invalid_public_url\""))
+            .unwrap_or("");
+        assert!(
+            line.contains("\"event\":\"fallback_twiml_served\""),
+            "line: {line}"
+        );
+        assert!(line.contains("\"hard_failure\":true"), "line: {line}");
+        assert!(!logs.contains("9876543210"), "raw number leaked: {logs}");
+    }
+
+    #[tokio::test]
+    async fn hard_failure_inbound_telephony_error_serves_fallback_twiml() {
+        capture_logs();
+        let Some(mut state) = state_with(PUBLIC_URL) else {
+            return;
+        };
+        state.telephony = Arc::new(FailingTelephony);
+        let result = post_with(state, &base_params(), Some(VALID_SIG)).await;
+        assert!(matches!(
+            &result,
+            Ok((StatusCode::OK, _, body)) if body == FALLBACK_TWIML
+        ));
+        let logs = captured_text();
+        let line = logs
+            .lines()
+            .find(|line| line.contains("\"reason\":\"telephony_error\""))
+            .unwrap_or("");
+        assert!(
+            line.contains("\"event\":\"fallback_twiml_served\""),
+            "line: {line}"
+        );
+        assert!(!logs.contains("9876543210"), "raw number leaked: {logs}");
+    }
+
+    #[tokio::test]
+    async fn hard_failure_loop_guard_telephony_error_serves_fallback_twiml() {
+        capture_logs();
+        let Some(mut state) = state_with_owner(PUBLIC_URL, Some("+919876543210")) else {
+            return;
+        };
+        state.telephony = Arc::new(FailingTelephony);
+        let result = post_with(state, &base_params(), Some(VALID_SIG)).await;
+        assert!(matches!(
+            &result,
+            Ok((StatusCode::OK, _, body)) if body == FALLBACK_TWIML
+        ));
+        let logs = captured_text();
+        let line = logs
+            .lines()
+            .find(|line| line.contains("\"reason\":\"loop_guard_telephony_error\""))
+            .unwrap_or("");
+        assert!(
+            line.contains("\"event\":\"fallback_twiml_served\""),
+            "line: {line}"
+        );
+        assert!(!logs.contains("9876543210"), "raw number leaked: {logs}");
     }
 
     #[tokio::test]

@@ -23,10 +23,11 @@ print(base64.b64encode(hmac.new(token.encode(), data.encode(), hashlib.sha1).dig
 PY
 }
 
+TARGET_DIR="${CARGO_TARGET_DIR:-./target}"
 cargo build -q -p gateway
 TWILIO_ACCOUNT_SID="$SID" TWILIO_AUTH_TOKEN="$TOKEN" \
 GATEWAY_PUBLIC_URL="$PUBLIC" GATEWAY_ADDR="127.0.0.1:${PORT}" \
-    ./target/debug/gateway >"$LOG" 2>&1 &
+    "$TARGET_DIR/debug/gateway" >"$LOG" 2>&1 &
 GW_PID=$!
 trap 'kill "$GW_PID" 2>/dev/null || true; rm -f "$LOG"' EXIT
 sleep 1
@@ -36,14 +37,18 @@ check() { # check <label> <expected-substring> <actual>
     if [[ "$3" == *"$2"* ]]; then echo "PASS $1"; else echo "FAIL $1: $3"; fail=1; fi
 }
 
-# 1. Forced gateway error: inbound webhook can't derive the wss:// URL → 500.
+# 1. Forced gateway error: inbound webhook can't derive the wss:// URL →
+# serves the static failsafe fallback TwiML directly (T-052 hard-failure wiring).
 INBOUND_URL="${PUBLIC}/telephony/voice/inbound"
 INBOUND_SIG="$(sign "$INBOUND_URL" "AccountSid=$SID" "CallSid=$CALL" "CallStatus=ringing" "From=+919876543210" "To=+911234567890")"
 INBOUND_BODY="AccountSid=${SID}&CallSid=${CALL}&CallStatus=ringing&From=%2B919876543210&To=%2B911234567890"
-INBOUND_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST "${BASE}/telephony/voice/inbound" \
+INBOUND_TWIML="$(curl -s -X POST "${BASE}/telephony/voice/inbound" \
     -H 'Content-Type: application/x-www-form-urlencoded' \
     -H "X-Twilio-Signature: $INBOUND_SIG" --data "$INBOUND_BODY")"
-check "forced gateway error (500)" "500" "$INBOUND_CODE"
+check "forced gateway error serves fallback TwiML" \
+    '<Response><Dial timeout="20"><Client>owner-app</Client></Dial><Record transcribe="false" action="/telephony/voicemail"/></Response>' \
+    "$INBOUND_TWIML"
+if [[ "$INBOUND_TWIML" == *"<Number>"* ]]; then echo "FAIL hard-failure fallback contains PSTN <Number>"; fail=1; fi
 
 # 2. FallbackUrl answer serves dial-app + voicemail record TwiML.
 FALLBACK_BODY="$(curl -s -X POST "${BASE}/telephony/voice/fallback")"
@@ -65,6 +70,7 @@ sleep 0.2
 kill "$GW_PID" 2>/dev/null || true
 wait "$GW_PID" 2>/dev/null || true
 grep -q '"event":"fallback_twiml_served"' "$LOG" && echo "PASS log: fallback_twiml_served" || { echo "FAIL log: fallback_twiml_served"; fail=1; }
+grep -q '"reason":"invalid_public_url"' "$LOG" && echo "PASS log: hard failure reason" || { echo "FAIL log: hard failure reason"; fail=1; }
 grep -q '"event":"voicemail_recording"' "$LOG" && echo "PASS log: voicemail_recording" || { echo "FAIL log: voicemail_recording"; fail=1; }
 if grep -q 'api.twilio.com' "$LOG"; then echo "FAIL log leaks recording URL"; fail=1; fi
 

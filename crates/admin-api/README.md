@@ -368,9 +368,13 @@ binary (the binary now spawns the T-047 `policy::run_outbox_consumer` onto an
   Spawned unconditionally from `main.rs`.
 - `GET /health` (authenticated) — `{"status":"ok","retention": null |
   {"last_run_at","calls_deleted","transcripts_deleted","history_deleted",
-  "outbox_deleted"}}` from `memory::latest_run` (T-066 Health page
-  consumer).
+  "outbox_deleted"}, "watchdog": null | {…}}` from `memory::latest_run`
+  (T-066 Health page consumer). `watchdog` is forwarded from the gateway
+  `GET /health` at `GATEWAY_HEALTH_URL` (T-052), `null` when unset,
+  unreachable or malformed (fail-safe; logs `health_watchdog_unavailable` /
+  `health_watchdog_unreadable` without secrets).
 - Tests: `cargo test -p admin-api --test retention_db` (fixed clock 30-day
   window: expired call + transcript + history + delivered outbox deleted,
   fresh/undelivered kept, `/health` auth 401, null before first run, counts
-  after `run_once`).
+  after `run_once`); `retention_job` unit tests cover `fetch_watchdog`
+  forwarding and null fallbacks.
