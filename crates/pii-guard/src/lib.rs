@@ -15,12 +15,14 @@
 mod crypto;
 pub mod memory_vault;
 mod raw;
+pub mod resume;
 pub mod scrub;
 pub mod vault;
 
 pub use crypto::MasterKey;
 pub use memory_vault::MemoryVault;
 pub use ports::pii_vault::{CallerAlias, Error, Label, PiiVault, TenantId};
+pub use resume::{contains_contact_details, CandidateCard, MAX_RESUME_CARD_CHARS};
 pub use scrub::{BrainResidueScanner, ResidueScan, Scrubber};
 pub use vault::Vault;
 

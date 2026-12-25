@@ -4,7 +4,7 @@
 //! without replacing the existing snapshot. Skips without `DATABASE_URL`.
 
 use policy::{
-    anonymous_config, load_configs, normal_config, DetailSharing, LanguageMix, ModeKind,
+    anonymous_config, hr_config, load_configs, normal_config, DetailSharing, LanguageMix, ModeKind,
     ModePolicy, ModeRegistry, TransferMode,
 };
 use ports::pii_vault::TenantId;
@@ -82,6 +82,14 @@ async fn modes_db_registry_seed_custom_and_malformed_policy(
             interview.policy.detail_sharing,
             DetailSharing::AvailabilityOnly
         );
+        let expected = hr_config();
+        assert!(expected.is_ok());
+        if let Ok(expected) = expected {
+            assert_eq!(interview.system_prompt, expected.system_prompt);
+            assert_eq!(interview.context_card, expected.context_card);
+            assert_eq!(interview.voice, expected.voice);
+            assert_eq!(interview.policy, expected.policy);
+        }
     }
     for kind in [ModeKind::Girlfriend, ModeKind::Other] {
         if let Some(cfg) = snapshot.get(kind) {

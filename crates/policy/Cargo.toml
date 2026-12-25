@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 domain-core = { version = "0.1", path = "../domain-core" }
 jiff = "1"
+pii-guard = { version = "0.1", path = "../pii-guard" }
 ports = { version = "0.1", path = "../ports" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -26,5 +27,4 @@ uuid = "1"
 async-trait = "0.1"
 fcm = { version = "0.1", path = "../adapters/fcm", features = ["mock"] }
 uuid = "1"
-pii-guard = { version = "0.1", path = "../pii-guard" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
