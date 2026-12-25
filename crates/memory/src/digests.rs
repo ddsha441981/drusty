@@ -2,8 +2,9 @@
 //!
 //! [`daily_stats`] sums the tenant's calls whose `started_at` falls inside a
 //! caller-supplied instant window (the tenant-local day window computed by
-//! `policy::local_day_window`): counts by mode, counts by captured reason and
-//! the notable/urgent calls (scrubbed summary + action items only).
+//! `policy::local_day_window`): counts by mode, counts by captured reason
+//! category (T-056) and the notable/urgent calls (scrubbed summary + action
+//! items only).
 
 use std::collections::BTreeMap;
 

@@ -57,9 +57,12 @@ pub use modes::{
     DEFAULT_PERSONA_NAME, MAX_CALLER_MEMORY_DEPTH,
 };
 pub use screening::{
-    Classification, Classifier, ClassifierConfig, ClassifierError, ClassifyResult,
-    CLASSIFIER_SYSTEM_PROMPT, DEFAULT_LATENCY_BUDGET_MS, DEFAULT_MIN_CONFIDENCE,
-    DEFAULT_SCREENING_MAX_MS, DEFAULT_SCREENING_MIN_MS, MAX_RESPONSE_BYTES, MAX_TRANSCRIPT_CHARS,
+    Classification, Classifier, ClassifierConfig, ClassifierError, ClassifyResult, ReasonCapture,
+    ReasonCategory, ReasonError, ReasonQuestionConfig, CLASSIFIER_SYSTEM_PROMPT,
+    DEFAULT_LATENCY_BUDGET_MS, DEFAULT_MIN_CONFIDENCE, DEFAULT_REASON_CATEGORIES,
+    DEFAULT_REASON_QUESTION, DEFAULT_SCREENING_MAX_MS, DEFAULT_SCREENING_MIN_MS,
+    MAX_REASON_ANSWER_CHARS, MAX_REASON_CATEGORIES, MAX_REASON_QUESTION_CHARS,
+    MAX_REASON_RESPONSE_BYTES, MAX_RESPONSE_BYTES, MAX_TRANSCRIPT_CHARS,
 };
 pub use tier1::{
     active_mode, anonymous_config, anonymous_policy, anonymous_system_prompt, initial_mode,

@@ -29,9 +29,9 @@ pub mod summaries;
 
 pub use calls::{
     call_by_id, call_by_sid, call_transcripts, list_recent, persist_session_end, recent_for_alias,
-    search_transcripts, CallEnd, CallRecord, TranscriptEntry, TranscriptHit,
-    MAX_CONSENT_NOTE_CHARS, MAX_QUERY_LIMIT, MAX_SEARCH_QUERY_CHARS, MAX_TRANSCRIPT_CHARS,
-    MAX_URGENCY,
+    search_transcripts, set_call_reason, CallEnd, CallRecord, TranscriptEntry, TranscriptHit,
+    MAX_CONSENT_NOTE_CHARS, MAX_QUERY_LIMIT, MAX_REASON_CHARS, MAX_SEARCH_QUERY_CHARS,
+    MAX_TRANSCRIPT_CHARS, MAX_URGENCY,
 };
 pub use digests::{daily_stats, DailyStats, NotableCall, MAX_NOTABLE_CALLS, NOTABLE_URGENCY};
 pub use feedback::{

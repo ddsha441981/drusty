@@ -176,3 +176,21 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
   `DATABASE_URL`): complete fixture row with consent note, scrub, digest
   `daily_stats` notable hook, idempotent re-save keeping max urgency, missing
   call / invalid field / raw-vault refusal.
+
+## Reason capture persistence (T-056; ADR-009, ADR-016)
+
+- `set_call_reason(pool, vault, tenant, call_sid, reason)` — writes the
+  screening-captured reason category onto an existing consent call row
+  (`Error::CallNotFound` when absent), validates call_sid and a non-empty
+  bounded reason (≤ `MAX_REASON_CHARS` 1024), scrubs through
+  `PiiVault::scrub_text` and refuses surviving raw 10+ digit runs
+  (`Error::UnscrubbedText`) before SQL; returns the updated `CallRecord`.
+- Digest aggregation reuses T-057 `daily_stats`: `DailyStats.by_reason`
+  groups non-blank `calls.reason` values (captured category slugs) inside the
+  tenant-local day window, so the daily digest `reason_counts` reflects
+  category counts. `calls.reason` is returned by `call_by_sid` /
+  `list_recent` / admin calls API for the panel detail view.
+- Tests: `cargo test -p memory --test reasons_db` (skips without
+  `DATABASE_URL`): fixture calls with categories stored and aggregated
+  (`interview` x2, `family` x1), free-text raw-number reason scrubbed,
+  missing-call/blank/too-long/raw-vault refusals leave the row unchanged.
