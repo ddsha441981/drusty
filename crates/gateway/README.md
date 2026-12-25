@@ -183,3 +183,31 @@ else sees them (ADR-015):
   `branch=ai_first|forwarded_on_missed_or_busy` before answering with the
   normal consent greeting. Hot flip is visible on the next request (< 1 s);
   test `direct_toggle_flip_switches_inbound_branch_under_one_second`.
+
+## Sentence-level pipelining (T-030)
+
+`src/pipelining.rs` — LLM token stream → sentence splitter → TTS queue:
+
+- `SentenceSplitter` (shared with the T-023 swap engine via `swap::SentenceBuffer`)
+  emits a sentence the moment terminal punctuation arrives (latency-budget
+  §Pipelining rule 2). Hinglish-aware: `।`/`॥`, `.?!…`, grouped punctuation
+  (`?!`, `...`), closing quotes/brackets; decimals (`10.30`, `₹499.50`), domains
+  and dotted abbreviations (`a.m.`, `e.g.`, `U.S.`) / titles (`Dr.`, `Mr.`,
+  `Mrs.`) / `Rs.`/`No.` before digits do not false-split. A length heuristic
+  force-splits run-on clauses at the last natural boundary after
+  `Config::sentence_max_chars` characters (default 180, `Overlay`-tunable).
+- `start_turn(tokens, splitter, tts, params)` validates `VoiceParams`, then
+  runs the LLM reader and one ordered TTS worker concurrently over a bounded
+  sentence queue (4) and bounded audio queue (64). Each completed sentence is
+  dispatched to `ports::Tts::stream` as soon as it is split; PCM chunks arrive
+  on `RunningTurn::audio` while the LLM is still producing tokens. `finish()`
+  returns `TurnSummary { sentences, llm_chunks, audio_chunks, samples }`.
+- Errors are typed (`PipelineError::{Llm, Tts, AudioClosed, TaskFailed}`);
+  LLM stream errors discard the buffered partial sentence and let already
+  dispatched sentences finish synthesizing; dropping the audio receiver stops
+  the worker with `AudioClosed` (barge-in path, T-029).
+- Tests: splitter fixtures (T-025 Hinglish sentences, abbreviations,
+  decimals, code-mixed punctuation, boundary invariant, length heuristic);
+  synthetic token stream that blocks tokens 2+ until TTS dispatch #1 fires
+  (prints `pipelining_dispatch_timeline`); TTS failure, LLM error and invalid
+  params paths.

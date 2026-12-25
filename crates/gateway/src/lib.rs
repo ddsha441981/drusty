@@ -9,6 +9,7 @@ pub mod health;
 pub mod identity;
 pub mod media;
 pub mod mulaw;
+pub mod pipelining;
 pub mod room_bridge;
 pub mod swap;
 pub mod telemetry;
