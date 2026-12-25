@@ -31,6 +31,9 @@ pub const DEFAULT_GREETING: &str =
     "Namaste, ye call ek AI assistant dwara record ki ja rahi hai. Main kaise madad kar sakta hoon?";
 /// Default filler phrase used to mask provider swaps (L-05).
 pub const DEFAULT_FILLER: &str = "ek second…";
+/// Maximum characters buffered without sentence punctuation before the
+/// splitter forces a split at a natural boundary (T-030 length heuristic).
+pub const DEFAULT_SENTENCE_MAX_CHARS: usize = 180;
 
 /// Errors produced while loading configuration layers.
 #[derive(Debug, thiserror::Error)]
@@ -54,6 +57,8 @@ pub struct Config {
     pub greeting: String,
     /// Filler phrase spoken while a provider swap is in flight.
     pub filler: String,
+    /// Sentence splitter length-heuristic limit in characters (T-030).
+    pub sentence_max_chars: usize,
 }
 
 impl Config {
@@ -64,6 +69,7 @@ impl Config {
             silence_prompt_secs: DEFAULT_SILENCE_PROMPT_SECS,
             greeting: DEFAULT_GREETING.to_owned(),
             filler: DEFAULT_FILLER.to_owned(),
+            sentence_max_chars: DEFAULT_SENTENCE_MAX_CHARS,
         }
     }
 
@@ -81,6 +87,9 @@ impl Config {
         if let Some(v) = &overlay.filler {
             self.filler = v.clone();
         }
+        if let Some(v) = overlay.sentence_max_chars {
+            self.sentence_max_chars = v;
+        }
     }
 }
 
@@ -97,6 +106,8 @@ pub struct Overlay {
     pub greeting: Option<String>,
     /// Overrides [`Config::filler`].
     pub filler: Option<String>,
+    /// Overrides [`Config::sentence_max_chars`].
+    pub sentence_max_chars: Option<usize>,
 }
 
 impl Overlay {
@@ -221,6 +232,7 @@ mod tests {
             silence_prompt_secs: silence,
             greeting: greeting.map(str::to_owned),
             filler: None,
+            sentence_max_chars: None,
         }
     }
 
@@ -229,6 +241,7 @@ mod tests {
         let c = Config::code_defaults();
         assert_eq!(c.max_call_duration_secs, 300);
         assert_eq!(c.silence_prompt_secs, 5);
+        assert_eq!(c.sentence_max_chars, DEFAULT_SENTENCE_MAX_CHARS);
         assert!(c.greeting.contains("AI assistant"));
     }
 
@@ -257,6 +270,15 @@ mod tests {
     }
 
     #[test]
+    fn sentence_max_chars_overlay_applies() {
+        let resolved = resolve(&[Overlay {
+            sentence_max_chars: Some(120),
+            ..Overlay::default()
+        }]);
+        assert_eq!(resolved.sentence_max_chars, 120);
+    }
+
+    #[test]
     fn unknown_or_secret_key_in_overlay_is_rejected() {
         let err = Overlay::from_toml("max_call_duration_secs = 60\nmaster_key = \"leak\"\n");
         assert!(matches!(err, Err(Error::Parse(_))));
@@ -269,6 +291,7 @@ mod tests {
         if let Ok(o) = parsed {
             assert_eq!(o.silence_prompt_secs, Some(7));
             assert_eq!(o.max_call_duration_secs, None);
+            assert_eq!(o.sentence_max_chars, None);
         }
     }
 

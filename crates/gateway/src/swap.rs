@@ -260,93 +260,9 @@ pub enum Error {
     Exhausted,
 }
 
-/// Closing quote/bracket characters allowed after terminal punctuation.
-fn is_closing(ch: char) -> bool {
-    matches!(ch, '"' | '\'' | ')' | ']' | '}' | '”' | '’' | '»')
-}
-
-/// Terminal sentence punctuation (Hinglish/Hindi danda included).
-fn is_terminal(ch: char) -> bool {
-    matches!(ch, '.' | '!' | '?' | '…' | '।')
-}
-
-/// Returns true when `text` ends at a sentence boundary (terminal punctuation
-/// with optional trailing closing quotes/brackets).
-pub fn is_sentence_end(text: &str) -> bool {
-    let trimmed = text.trim_end();
-    let trimmed = trimmed.trim_end_matches(is_closing);
-    matches!(trimmed.chars().next_back(), Some(ch) if is_terminal(ch))
-}
-
-/// Streaming sentence splitter (punctuation heuristic, latency-budget
-/// §Pipelining rule 2): completed sentences are emitted as soon as their
-/// terminal punctuation arrives; the unfinished tail stays buffered.
-#[derive(Debug, Default)]
-pub struct SentenceBuffer {
-    pending: String,
-}
-
-impl SentenceBuffer {
-    /// Creates an empty buffer.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// True when nothing is buffered (i.e. at a sentence boundary).
-    pub fn is_empty(&self) -> bool {
-        self.pending.is_empty()
-    }
-
-    /// Unfinished buffered text.
-    pub fn pending(&self) -> &str {
-        &self.pending
-    }
-
-    /// Appends a streamed chunk and returns any sentences completed by it.
-    pub fn push(&mut self, chunk: &str) -> Vec<String> {
-        self.pending.push_str(chunk);
-        let mut completed = Vec::new();
-        while let Some((idx, ch)) = self
-            .pending
-            .char_indices()
-            .find(|(_, candidate)| is_terminal(*candidate))
-        {
-            let mut end = idx + ch.len_utf8();
-            for next in self.pending[end..].chars() {
-                if is_closing(next) {
-                    end += next.len_utf8();
-                } else {
-                    break;
-                }
-            }
-            let sentence = self.pending[..end].trim().to_owned();
-            let rest = self.pending[end..].trim_start().to_owned();
-            self.pending = rest;
-            if !sentence.is_empty() {
-                completed.push(sentence);
-            }
-        }
-        completed
-    }
-
-    /// Flushes a clean stream end: returns the remaining tail as a final
-    /// sentence if non-empty.
-    pub fn flush(&mut self) -> Option<String> {
-        let tail = self.pending.trim().to_owned();
-        self.pending.clear();
-        if tail.is_empty() {
-            None
-        } else {
-            Some(tail)
-        }
-    }
-
-    /// Discards and returns the unfinished tail (urgent swap on stream drop).
-    pub fn take_partial(&mut self) -> String {
-        let partial = std::mem::take(&mut self.pending);
-        partial.trim().to_owned()
-    }
-}
+/// Sentence boundary detection and streaming splitter shared with the T-030
+/// pipelining path (abbreviation/decimal/Hinglish-aware).
+pub use crate::pipelining::{is_sentence_end, SentenceSplitter as SentenceBuffer};
 
 /// Provider-agnostic swap engine for one session.
 pub struct Engine {
