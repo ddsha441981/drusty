@@ -1,4 +1,4 @@
-## Unreleased ([d5baa11..ad286b7](https://github.com/ddsha441981/drusty/compare/d5baa11..ad286b7))
+## Unreleased ([d5baa11..193d2eb](https://github.com/ddsha441981/drusty/compare/d5baa11..193d2eb))
 #### Bug Fixes
 - **(app)** pin lint old-target-api check for AGP 8.7 toolchain [T-067] - ([a00306f](https://github.com/ddsha441981/drusty/commit/a00306fcba15530623e46d9da591eafbe50f703c)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(ci)** install glib dev headers for livekit webrtc build [T-088] - ([20409e7](https://github.com/ddsha441981/drusty/commit/20409e7dcecb4e439ec6491468cbce0bfa5c588e)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -34,6 +34,7 @@
 - **(git)** mark T-008 done after QA pass [T-008] - ([e3c2fa6](https://github.com/ddsha441981/drusty/commit/e3c2fa6ec3f3e64c4c8b03aab1e173fe0bc0897e)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(git)** document pre-commit install in readme and workflows [T-008] - ([40a6741](https://github.com/ddsha441981/drusty/commit/40a674120cd5b55117e798c707e0a5a4488fe9dd)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(git)** pre-commit + commit-msg hooks enforcing ticket IDs and loop-guard [T-008] - ([60c45c8](https://github.com/ddsha441981/drusty/commit/60c45c874723d74b6fc8093a602d1c806c5278c9)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(memory)** mark T-056 done after QA pass [T-056] - ([193d2eb](https://github.com/ddsha441981/drusty/commit/193d2eba54c8c39048fee181778cafb0499800b3)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(memory)** mark T-046 done after QA pass [T-046] - ([40b2775](https://github.com/ddsha441981/drusty/commit/40b2775cf0f8213abb435179ef12c5ce4caa92e8)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(memory)** mark T-059 done after QA pass [T-059] - ([5d3aaba](https://github.com/ddsha441981/drusty/commit/5d3aabad7d34fcdfd300118a5b31acb0f6e154eb)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(memory)** mark T-057 done after QA pass [T-057] - ([d6934dc](https://github.com/ddsha441981/drusty/commit/d6934dce050f4fb3468513d5c1e04a0ec73f9caa)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -84,6 +85,7 @@
 - **(workspace)** add core purity grep gate script [T-001] - ([6c6639b](https://github.com/ddsha441981/drusty/commit/6c6639bbe82f394c7499e902ee05914aaf785a46)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** scaffold cargo workspace with crate skeletons [T-001] - ([f036f5e](https://github.com/ddsha441981/drusty/commit/f036f5efe5ad2fbb0d7868900f8b350e11b12263)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Documentation
+- **(changelog)** regenerate from conventional commits [T-053] - ([bb997e2](https://github.com/ddsha441981/drusty/commit/bb997e235ac2789538be8d2a14f27844a8de7692)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-052] - ([98f5919](https://github.com/ddsha441981/drusty/commit/98f591926e3952349cf200602e4a344004a56a82)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-044] - ([0b77b3d](https://github.com/ddsha441981/drusty/commit/0b77b3dd49ae2c993d6c49f04e39d0af8c2758e6)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-043] - ([ffc2c7a](https://github.com/ddsha441981/drusty/commit/ffc2c7a27698b190e68e5b0e55668cd534e015b6)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -203,6 +205,7 @@
 - **(panel)** spa scaffold with single-user auth served by admin-api [T-060] - ([6b7dbce](https://github.com/ddsha441981/drusty/commit/6b7dbce3a90d1ef78b9d82deab59307cb85928b5)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(pii-guard)** outbound scrubber masking numbers on llm-bound text [T-035] - ([89e0343](https://github.com/ddsha441981/drusty/commit/89e0343cf1acdb23d6ff8fe95eaa5beffc5daa52)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(pii-guard)** vault crate with aliases, aes-gcm store, tenant scoping [T-033] - ([d6b00c7](https://github.com/ddsha441981/drusty/commit/d6b00c71f530f9b976074e8dbf7461fd77378bf1)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(policy)** screening reason capture stored per call [T-056] - ([e1a1bfa](https://github.com/ddsha441981/drusty/commit/e1a1bfa9922139c00df6e93028b036160555233d)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(policy)** message taking flow with per-turn urgency scoring and alarms [T-053] - ([d73f75c](https://github.com/ddsha441981/drusty/commit/d73f75c9523848b2de7dbe208e722f37f07c0d71)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(policy)** 5-8s speech classifier with confidence gate [T-043] - ([08d8a55](https://github.com/ddsha441981/drusty/commit/08d8a5502e93326913021b03aab6e84e4bb4b77d)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(policy)** interview mode with redacted resume card and policy answers [T-041] - ([b09e02e](https://github.com/ddsha441981/drusty/commit/b09e02e54757f5cbed950d7b5a469bfb7596fc2f)) - [@ddsha441981](https://github.com/ddsha441981)
