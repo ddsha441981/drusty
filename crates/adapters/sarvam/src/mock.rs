@@ -1,10 +1,16 @@
-//! In-memory TTS double for tests (feature `mock`, T-028): records requests,
-//! streams deterministic chunks and can fail on demand.
+//! In-memory TTS/ASR doubles for tests (feature `mock`, T-028/T-027): record
+//! requests and audio, emit deterministic output and can fail on demand.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
+use futures_util::StreamExt;
+use ports::asr::{
+    Asr, AudioChunk as AsrAudioChunk, AudioStream as AsrAudioStream, Error as AsrError,
+    Event as AsrEvent, Result as AsrResult, TranscriptStream,
+};
 use ports::tts::{
     AudioChunk, AudioStream, Error as TtsError, Request, Result as TtsResult, Tts, VoiceParams,
     TELEPHONY_SAMPLE_RATE_HZ,
@@ -99,6 +105,94 @@ impl Tts for FakeTts {
     }
 }
 
+/// Recording ASR double: consumes streamed audio, records every chunk and
+/// emits configured transcript events interleaved with incoming chunks.
+pub struct FakeAsr {
+    events: Vec<AsrEvent>,
+    recorded: std::sync::Arc<Mutex<Vec<AsrAudioChunk>>>,
+    failing: AtomicBool,
+}
+
+impl Default for FakeAsr {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FakeAsr {
+    /// Creates a mock whose streams emit a single final event with the sample
+    /// count text `samples=0`.
+    pub fn new() -> Self {
+        Self {
+            events: vec![AsrEvent::Final {
+                text: "samples=0".to_owned(),
+            }],
+            recorded: std::sync::Arc::new(Mutex::new(Vec::new())),
+            failing: AtomicBool::new(false),
+        }
+    }
+
+    /// Replaces the scripted events emitted by each stream.
+    pub fn with_events(mut self, events: Vec<AsrEvent>) -> Self {
+        self.events = events;
+        self
+    }
+
+    /// Makes subsequent `stream` calls fail with a server error while true.
+    pub fn set_failing(&self, failing: bool) {
+        self.failing.store(failing, Ordering::SeqCst);
+    }
+
+    /// Snapshot of every audio chunk consumed so far, in arrival order.
+    pub fn recorded_chunks(&self) -> Vec<AsrAudioChunk> {
+        match self.recorded.lock() {
+            Ok(list) => list.clone(),
+            Err(_) => Vec::new(),
+        }
+    }
+}
+
+struct FakeAsrState {
+    audio: AsrAudioStream,
+    events: VecDeque<AsrEvent>,
+    recorded: std::sync::Arc<Mutex<Vec<AsrAudioChunk>>>,
+}
+
+#[async_trait]
+impl Asr for FakeAsr {
+    async fn stream(&self, audio: AsrAudioStream) -> AsrResult<TranscriptStream> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Err(AsrError::ServerError);
+        }
+        let state = FakeAsrState {
+            audio,
+            events: self.events.iter().cloned().collect(),
+            recorded: self.recorded.clone(),
+        };
+        let stream = futures_util::stream::unfold(state, |mut state| async move {
+            loop {
+                match state.audio.next().await {
+                    Some(chunk) => {
+                        if let Ok(mut list) = state.recorded.lock() {
+                            list.push(chunk);
+                        }
+                        if let Some(event) = state.events.pop_front() {
+                            return Some((Ok(event), state));
+                        }
+                    }
+                    None => {
+                        if let Some(event) = state.events.pop_front() {
+                            return Some((Ok(event), state));
+                        }
+                        return None;
+                    }
+                }
+            }
+        });
+        Ok(Box::pin(stream))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use futures_util::StreamExt;
@@ -163,5 +257,53 @@ mod tests {
             .await;
         assert!(matches!(failed, Err(TtsError::ServerError)));
         assert!(fake.requests().is_empty());
+    }
+
+    #[tokio::test]
+    async fn fake_asr_records_chunks_and_emits_events_interleaved() {
+        let fake = FakeAsr::new().with_events(vec![
+            AsrEvent::Partial {
+                text: "नमस्ते".to_owned(),
+            },
+            AsrEvent::Final {
+                text: "नमस्ते, कैसे हो?".to_owned(),
+            },
+        ]);
+        let audio: AsrAudioStream = Box::pin(futures_util::stream::iter(vec![
+            AsrAudioChunk::new(vec![1, 2], ports::asr::SAMPLE_RATE_HZ),
+            AsrAudioChunk::new(vec![3], ports::asr::SAMPLE_RATE_HZ),
+        ]));
+        let result = fake.stream(audio).await;
+        assert!(result.is_ok());
+        let mut events = Vec::new();
+        if let Ok(mut stream) = result {
+            while let Some(item) = stream.next().await {
+                if let Ok(event) = item {
+                    events.push(event);
+                }
+            }
+        }
+        assert_eq!(
+            events,
+            vec![
+                AsrEvent::Partial {
+                    text: "नमस्ते".to_owned()
+                },
+                AsrEvent::Final {
+                    text: "नमस्ते, कैसे हो?".to_owned()
+                }
+            ]
+        );
+        assert_eq!(fake.recorded_chunks().len(), 2);
+        assert_eq!(fake.recorded_chunks()[0].samples(), &[1, 2]);
+    }
+
+    #[tokio::test]
+    async fn fake_asr_fails_on_demand() {
+        let fake = FakeAsr::new();
+        fake.set_failing(true);
+        let audio: AsrAudioStream = Box::pin(futures_util::stream::empty());
+        let result = fake.stream(audio).await;
+        assert!(matches!(result, Err(AsrError::ServerError)));
     }
 }

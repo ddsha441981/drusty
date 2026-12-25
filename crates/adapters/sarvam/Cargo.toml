@@ -50,9 +50,17 @@ tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync",
 tokio-tungstenite = "0.30.0"
 
 [[test]]
+name = "asr_stream"
+required-features = ["client"]
+
+[[test]]
 name = "tts_stream"
 required-features = ["client"]
 
 [[test]]
 name = "live_tts"
+required-features = ["client"]
+
+[[test]]
+name = "live_asr"
 required-features = ["client"]
