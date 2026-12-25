@@ -151,3 +151,28 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
 - Tests: `cargo test -p memory --test caller_memory_db` (ordering, depth 0,
   cap, tenant isolation, invalid alias, save_summary visibility); two-call
   prompt fixture lives in `crates/admin-api/tests/caller_memory_db.rs`.
+
+## Message-taking persistence (T-053; ADR-007, ADR-009)
+
+- Migration `0015_messages`: `messages` table (`tenant_id NOT NULL`, `call_id
+  REFERENCES calls(id) ON DELETE CASCADE`, `alias`, nullable `label`,
+  `masked`, `reason`, `callback_pref`, `urgency 0..=3`, `consent_note NOT NULL`,
+  `created_at`, `UNIQUE (tenant_id, call_id)`, RLS `tenant_isolation`,
+  index `(tenant_id, created_at DESC)`).
+- `save_message(pool, vault, tenant, &NewMessage)` — requires the call's
+  existing T-038 consent row (`Error::CallNotFound` otherwise), copies its
+  `consent_note` onto the message, scrubs `reason`/`callback_pref` via
+  `PiiVault::scrub_text` and refuses surviving raw 10+ digit runs
+  (`Error::UnscrubbedText`) before SQL; validates alias/label/masked/urgency
+  and call/alias match. Upserts one row per call and raises the digest hook
+  `calls.urgency_max = GREATEST(calls.urgency_max, urgency)` so T-057 daily
+  notable calls include it. Returns `MessageRecord { id, call_id, call_sid,
+  alias, label, masked, reason, callback_pref, urgency, consent_note,
+  created_at }`.
+- `message_by_call_sid(pool, tenant, call_sid)` — read helper returning the
+  complete stored message row. No new `calls.reason` write here (T-056 owns
+  reason capture/aggregation).
+- Tests: `cargo test -p memory --test messages_db` (skips without
+  `DATABASE_URL`): complete fixture row with consent note, scrub, digest
+  `daily_stats` notable hook, idempotent re-save keeping max urgency, missing
+  call / invalid field / raw-vault refusal.

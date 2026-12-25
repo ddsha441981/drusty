@@ -205,3 +205,41 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
   service→normal, spam→spam; HR verified-intent gate; low-confidence stays
   current/anonymous and suppresses urgency/unlock; T-047 notification update
   payload; latency budget path).
+
+## Message-taking + urgency alarms (T-053; ADR-007, ADR-009, ADR-011)
+
+- `policy::messages` (`MessageConfig`, `AlarmThreshold`, `MessageTaking`,
+  `UrgencyScorer`, `UrgencyScore`, `CapturedMessage`, `MessageOutcome`):
+  while the session is in `TakingMessage`, `MessageTaking` captures structured
+  fields — caller identity from the validated `CallContext` (call_sid, alias,
+  label, masked), `reason` and `callback_pref` (both trimmed, bounded by
+  `MessageConfig::max_field_chars` default 512, raw 10+ digit runs rejected).
+  `complete(&mut CallSession)` requires both text fields, applies
+  `MessageCompleted` (emits `MessageTaken` + `CallEnded`) and returns the
+  complete `CapturedMessage` (highest urgency `Option<Urgency>` scored).
+- `UrgencyScorer::new(brain, model, config)` + `score(turn)` — per-turn cheap
+  `Classify`-task scorer over `ports::Brain` (ADR-011), temperature 0.0,
+  strict JSON `{"urgency":"none|low|medium|high"}` via
+  `URGENCY_SYSTEM_PROMPT`; plain/fenced JSON accepted, bounded turn 2000 chars
+  / response 256 bytes, raw-number turns rejected before the model, logs
+  `urgency_scored` with `latency_ms`/`urgency`/`threshold`/`alarm` (never
+  caller text). `MessageTaking::score_turn` applies `UrgencyDetected` to the
+  session only when the score reaches `alarm_threshold` (default `high`,
+  configurable `low|medium|high` via strict JSON) and escalates past any
+  earlier alarm — repeats do not spam pushes. Domain transition
+  `TakingMessage + UrgencyDetected` emits `UrgencyAlarm` while staying in
+  `TakingMessage`.
+- Alarm event / channel semantics: `UrgencyAlarm` maps to a separate owner
+  push (title `Urgency alarm — Low|Medium|High`, body `{label} · {alias} ·
+  {masked}`, data `event=urgency_alarm`, `urgency=low|medium|high`,
+  `channel=alarms`, `update=false`, plus alias/label/masked/direct/call_sid).
+  The FCM adapter renders it with Android channel id `alarms` (constant
+  `ports::notify::ALARM_CHANNEL`), `notification_priority=PRIORITY_MAX`,
+  `android.priority=high` and a distinct `{call_sid}-alarm` tag so the ALARMS
+  push does not replace the incoming-call notification (T-069 creates the
+  Android channel id `alarms` before rendering). Zero auto-transfer:
+  message-taking never emits `TransferRequested` or dials anyone (ADR-007).
+- Tests: `cargo test -p policy --lib messages`; `cargo test -p policy --test
+  message_taking` (scripted cheap Brain + FakeFcm: high alarm push, dedupe,
+  threshold matrix, medium→high escalation, invalid score/brain error/raw turn
+  no events, no transfer events).
