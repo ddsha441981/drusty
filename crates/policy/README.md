@@ -243,3 +243,27 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
   message_taking` (scripted cheap Brain + FakeFcm: high alarm push, dedupe,
   threshold matrix, medium→high escalation, invalid score/brain error/raw turn
   no events, no transfer events).
+
+## Screening reason capture (T-056; ADR-016)
+
+- `ReasonQuestionConfig` — strict JSON `{ "question": "...", "categories":
+  ["interview", "family", ...] }`; defaults `question = "kis baare me baat
+  karni thi?"` and categories `interview, family, friend, service, delivery,
+  finance, appointment, other` (lowercase unique slugs, max 16). Question
+  must be non-empty, ≤ 200 chars and contain no raw digit run.
+  `screening_instruction()` renders the SCREENING prompt line with the
+  configured question.
+- `ReasonCapture::new(brain, model, config)` — cheap `Classify`-task
+  extractor over `ports::Brain` (temperature 0.0). Ask `question()` during
+  screening, then `capture(answer)` maps the caller answer to one configured
+  category: system prompt lists only configured categories, the answer is
+  untrusted user data, answers are trimmed/bounded (512 chars) and raw 10+
+  digit runs are refused before the model; responses accept plain/fenced JSON
+  `{"reason":"<category>"}` bounded to 256 bytes and must match a configured
+  category. Logs `reason_captured` with latency + category only (never caller
+  speech). `ReasonCategory::parse_response(raw, &config)` is the strict
+  parser.
+- Tests: `cargo test -p policy --lib screening` (question config + response
+  parser); `cargo test -p policy --test reason_capture` (scripted cheap Brain:
+  default Hinglish question + category capture, custom categories/fenced
+  response, raw-number refusal before model, typed invalid/brain errors).

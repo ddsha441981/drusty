@@ -448,7 +448,7 @@ fn check_text(text: &str, max_chars: usize) -> Result<&str, &'static str> {
     Ok(trimmed)
 }
 
-fn has_raw_digit_run(text: &str) -> bool {
+pub(crate) fn has_raw_digit_run(text: &str) -> bool {
     let mut digits = 0usize;
     for ch in text.chars() {
         if ch.is_ascii_digit() {

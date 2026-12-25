@@ -23,6 +23,8 @@ pub const MAX_TRANSCRIPT_CHARS: usize = 4096;
 pub const MAX_CONSENT_NOTE_CHARS: usize = 1024;
 /// Maximum characters accepted in a search query.
 pub const MAX_SEARCH_QUERY_CHARS: usize = 128;
+/// Maximum characters accepted for a captured call reason (T-056).
+pub const MAX_REASON_CHARS: usize = 1_024;
 /// Maximum rows returned by list/search helpers.
 pub const MAX_QUERY_LIMIT: usize = 200;
 /// Highest stored `urgency_max` value (0 none, 1 low, 2 medium, 3 high).
@@ -337,10 +339,48 @@ pub async fn call_by_id(
     }
 }
 
-fn validate_call_end(end: &CallEnd) -> Result<(), Error> {
-    let call_sid = end.call_sid.trim();
+/// Writes the screening-captured reason category onto an existing consent
+/// call row (T-056). The reason is scrubbed through [`PiiVault::scrub_text`]
+/// and refused if a raw phone-like run survives (G8). Missing call →
+/// [`Error::CallNotFound`].
+pub async fn set_call_reason(
+    pool: &PgPool,
+    vault: &dyn PiiVault,
+    tenant: TenantId,
+    call_sid: &str,
+    reason: &str,
+) -> Result<CallRecord, Error> {
+    validate_call_sid(call_sid)?;
+    let trimmed = reason.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > MAX_REASON_CHARS {
+        return Err(Error::InvalidSessionField("reason"));
+    }
+    let masked = vault.scrub_text(tenant, trimmed).await?;
+    if has_raw_digit_run(&masked) {
+        return Err(Error::UnscrubbedText);
+    }
+    let masked = masked.trim();
+    if masked.is_empty() || masked.chars().count() > MAX_REASON_CHARS {
+        return Err(Error::InvalidSessionField("reason"));
+    }
+    let row = sqlx::query(
+        "UPDATE calls SET reason = $3 WHERE tenant_id = $1 AND call_sid = $2 \
+         RETURNING id, call_sid, alias, mode, flow, started_at::text AS started_at, \
+                   ended_at::text AS ended_at, consent_note, urgency_max, summary, \
+                   action_items::text AS action_items, reason",
+    )
+    .bind(tenant.as_uuid())
+    .bind(call_sid)
+    .bind(masked)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(Error::CallNotFound)?;
+    call_from_row(&row)
+}
+
+fn validate_call_sid(call_sid: &str) -> Result<(), Error> {
     if call_sid.is_empty()
-        || call_sid != end.call_sid
+        || call_sid != call_sid.trim()
         || call_sid.chars().count() > MAX_CALL_SID_CHARS
         || call_sid
             .chars()
@@ -348,6 +388,11 @@ fn validate_call_end(end: &CallEnd) -> Result<(), Error> {
     {
         return Err(Error::InvalidSessionField("call_sid"));
     }
+    Ok(())
+}
+
+fn validate_call_end(end: &CallEnd) -> Result<(), Error> {
+    validate_call_sid(&end.call_sid)?;
     validate_alias(&end.alias)?;
     validate_slug("mode", &end.mode)?;
     validate_slug("flow", &end.flow)?;
