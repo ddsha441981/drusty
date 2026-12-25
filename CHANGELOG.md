@@ -1,4 +1,4 @@
-## Unreleased ([d5baa11..0ff1ec6](https://github.com/ddsha441981/drusty/compare/d5baa11..0ff1ec6))
+## Unreleased ([d5baa11..5ce4830](https://github.com/ddsha441981/drusty/compare/d5baa11..5ce4830))
 #### Bug Fixes
 - **(app)** pin lint old-target-api check for AGP 8.7 toolchain [T-067] - ([a00306f](https://github.com/ddsha441981/drusty/commit/a00306fcba15530623e46d9da591eafbe50f703c)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(ci)** install glib dev headers for livekit webrtc build [T-088] - ([20409e7](https://github.com/ddsha441981/drusty/commit/20409e7dcecb4e439ec6491468cbce0bfa5c588e)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -86,6 +86,7 @@
 - **(workspace)** add core purity grep gate script [T-001] - ([6c6639b](https://github.com/ddsha441981/drusty/commit/6c6639bbe82f394c7499e902ee05914aaf785a46)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** scaffold cargo workspace with crate skeletons [T-001] - ([f036f5e](https://github.com/ddsha441981/drusty/commit/f036f5efe5ad2fbb0d7868900f8b350e11b12263)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Documentation
+- **(changelog)** regenerate from conventional commits [T-076] - ([0bc8deb](https://github.com/ddsha441981/drusty/commit/0bc8debaf42b6f9a89af10fd2081b6fa503f27b2)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-056] - ([4a7a016](https://github.com/ddsha441981/drusty/commit/4a7a016c38184b37b1a794879f6e02200c28049f)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-053] - ([bb997e2](https://github.com/ddsha441981/drusty/commit/bb997e235ac2789538be8d2a14f27844a8de7692)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-052] - ([98f5919](https://github.com/ddsha441981/drusty/commit/98f591926e3952349cf200602e4a344004a56a82)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -169,6 +170,7 @@
 - **(app)** digest screen with feed, summaries, feedback [T-074] - ([78894b3](https://github.com/ddsha441981/drusty/commit/78894b39947d29cdee5462ef2730d6fced1c35af)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(app)** contacts labeling with alias-based server sync [T-072] - ([4448ca7](https://github.com/ddsha441981/drusty/commit/4448ca74639e8a8636cf0c8e18a5b675d1d91ffd)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(app)** kotlin scaffold with tailscale login and ci hooks [T-067] - ([cf8b129](https://github.com/ddsha441981/drusty/commit/cf8b1296e1fe4f5f720bcfe324d006103f242815)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(brain)** adversarial injection corpus with blocking gate [T-075] - ([348748b](https://github.com/ddsha441981/drusty/commit/348748b16459aff8e838a0e8b6137c26d07c913b)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(domain-core)** total call-session state machine with events [T-013] - ([9a1d2df](https://github.com/ddsha441981/drusty/commit/9a1d2dfc9e89b35465dbb90b6e4b995176412803)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** watchdog pass-through mode wired to failsafe twiml [T-052] - ([4fb399a](https://github.com/ddsha441981/drusty/commit/4fb399a2a69be194a24918460153303bdf97908c)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** mid-call mode switch reusing the swap engine [T-044] - ([9031d05](https://github.com/ddsha441981/drusty/commit/9031d059597a0aa1e1600b746b07c971eb3bf674)) - [@ddsha441981](https://github.com/ddsha441981)
