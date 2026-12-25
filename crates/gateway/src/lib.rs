@@ -17,5 +17,6 @@ pub mod telemetry;
 mod test_log;
 pub mod tts_pump;
 pub mod usage_meter;
+pub mod vad;
 pub mod watchdog;
 pub mod webhook;

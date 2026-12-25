@@ -36,6 +36,11 @@ jobs:
       DATABASE_URL: postgres://drusty:drusty@localhost:5432/drusty_test
     steps:
       - uses: actions/checkout@v4
+      - name: Free disk space for Rust build artifacts
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          df -h /
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
