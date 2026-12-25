@@ -1,6 +1,7 @@
-//! Gateway binary (T-006/T-010/T-011/T-012/T-014/T-015): JSON tracing,
-//! `/health`, signed inbound webhook with owner loop guard, failsafe fallback +
-//! voicemail routes and Media Streams WebSocket with the echo session app.
+//! Gateway binary (T-006/T-010/T-011/T-012/T-014/T-015/T-052): JSON tracing,
+//! `/health` with watchdog state, signed inbound webhook with owner loop guard,
+//! failsafe fallback + voicemail routes and Media Streams WebSocket with the
+//! echo session app.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use gateway::media;
 use gateway::room_bridge;
 use gateway::telemetry;
 use gateway::usage_meter::{self, PgMeter};
+use gateway::watchdog::Watchdog;
 use gateway::webhook::{self, InboundState, DEFAULT_OWNER_APP_IDENTITY};
 use pii_guard::{MasterKey, PiiVault, Vault};
 use ports::telephony::AppIdentity;
@@ -48,6 +50,10 @@ async fn main() {
     let account_sid = twilio_config.account_sid().to_owned();
     let (pii, labels, pool) = build_identity().await;
     let usage_pool = pool.clone();
+    let config = Arc::new(Store::new(Config::code_defaults()));
+    let watchdog_settings = config.current().watchdog_config();
+    let watchdog_budget_ms = watchdog_settings.budget_ms;
+    let watchdog = Watchdog::with_config(watchdog_settings);
     let state = InboundState {
         telephony: Arc::new(twilio::Client::new(twilio_config)),
         auth_token,
@@ -57,7 +63,7 @@ async fn main() {
         owner_app_identity: AppIdentity::new(owner_app_identity),
         pii,
         labels,
-        config: Arc::new(Store::new(Config::code_defaults())),
+        config,
         flow: Arc::new(policy::ToggleStore::new(policy::ToggleState::On)),
         pool,
     };
@@ -109,8 +115,13 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    tracing::info!(%addr, echo_delay_ms, "listening");
-    let mut app = health::router()
+    tracing::info!(
+        %addr,
+        echo_delay_ms,
+        watchdog_budget_ms,
+        "listening"
+    );
+    let mut app = health::router(watchdog)
         .merge(webhook::router(state.clone()))
         .merge(fallback::router(state))
         .merge(media::router(echo::factory(Duration::from_millis(

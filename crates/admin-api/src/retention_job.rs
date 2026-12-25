@@ -18,7 +18,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use jiff::Timestamp;
 use ports::pii_vault::TenantId;
-use serde_json::json;
+use serde_json::{json, Value};
 use sqlx::PgPool;
 
 use crate::AppState;
@@ -112,9 +112,15 @@ pub(crate) async fn health(State(state): State<Arc<AppState>>) -> Response {
                     "history_deleted": report.history_deleted,
                     "outbox_deleted": report.outbox_deleted,
                 }),
-                None => serde_json::Value::Null,
+                None => Value::Null,
             };
-            Json(json!({ "status": "ok", "retention": retention })).into_response()
+            let watchdog = fetch_watchdog(state.http(), state.gateway_health_url()).await;
+            Json(json!({
+                "status": "ok",
+                "retention": retention,
+                "watchdog": watchdog,
+            }))
+            .into_response()
         }
         Err(err) => {
             tracing::error!(%err, event = "health_failed", "health retention lookup failed");
@@ -123,6 +129,45 @@ pub(crate) async fn health(State(state): State<Arc<AppState>>) -> Response {
                 Json(json!({ "error": "internal error" })),
             )
                 .into_response()
+        }
+    }
+}
+
+/// Polls the gateway `/health` endpoint for its `watchdog` snapshot (T-052).
+/// Unset URL, transport errors, non-success responses and malformed bodies
+/// all yield `null` so the admin health response never fails on a dead
+/// gateway (fail-safe).
+async fn fetch_watchdog(client: &reqwest::Client, url: Option<&str>) -> Value {
+    let Some(url) = url else {
+        return Value::Null;
+    };
+    match client.get(url).send().await {
+        Ok(response) if response.status().is_success() => match response.json::<Value>().await {
+            Ok(body) => body.get("watchdog").cloned().unwrap_or(Value::Null),
+            Err(err) => {
+                tracing::warn!(
+                    %err,
+                    event = "health_watchdog_unreadable",
+                    "gateway health response unreadable"
+                );
+                Value::Null
+            }
+        },
+        Ok(response) => {
+            tracing::warn!(
+                status = response.status().as_u16(),
+                event = "health_watchdog_unavailable",
+                "gateway health returned non-success"
+            );
+            Value::Null
+        }
+        Err(err) => {
+            tracing::warn!(
+                %err,
+                event = "health_watchdog_unavailable",
+                "gateway health unreachable"
+            );
+            Value::Null
         }
     }
 }
@@ -174,6 +219,70 @@ pub async fn run_scheduler(state: Arc<AppState>, config: CleanupConfig) {
         let tenant = TenantId::new(state.tenant_id());
         if let Err(err) = run_once(state.pool(), tenant, &config, Timestamp::now()).await {
             tracing::warn!(%err, event = "retention_failed", "retention run failed");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    use super::*;
+
+    fn spawn_health_stub(status: &'static str, body: &'static str) -> Option<String> {
+        let listener = TcpListener::bind("127.0.0.1:0").ok()?;
+        let addr = listener.local_addr().ok()?;
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                // Drain the request headers before replying: closing a socket
+                // with unread bytes makes Linux send RST and the client can
+                // lose the response (flaky under parallel test load).
+                let mut request = Vec::new();
+                let mut buf = [0_u8; 512];
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match stream.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => request.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        Some(format!("http://{addr}/health"))
+    }
+
+    #[tokio::test]
+    async fn fetch_watchdog_forwards_gateway_state_and_events() {
+        let body = r#"{"status":"ok","version":"0.1.0","watchdog":{"state":"pass_through","p95_ms":3500,"samples":100,"budget_ms":3000,"window":100,"sustain_ms":120000,"events":[{"kind":"pass_through_entered","p95_ms":3500,"budget_ms":3000,"at_ms":130000}]}}"#;
+        let Some(url) = spawn_health_stub("200 OK", body) else {
+            return;
+        };
+        let client = reqwest::Client::new();
+        let watchdog = fetch_watchdog(&client, Some(&url)).await;
+        assert_eq!(watchdog["state"], "pass_through");
+        assert_eq!(watchdog["p95_ms"], 3500);
+        assert_eq!(watchdog["events"][0]["kind"], "pass_through_entered");
+        assert_eq!(watchdog["events"][0]["at_ms"], 130000);
+    }
+
+    #[tokio::test]
+    async fn fetch_watchdog_is_null_when_unset_unhealthy_or_malformed() {
+        let client = reqwest::Client::new();
+        assert!(fetch_watchdog(&client, None).await.is_null());
+
+        if let Some(url) = spawn_health_stub("500 Internal Server Error", "{}") {
+            assert!(fetch_watchdog(&client, Some(&url)).await.is_null());
+        }
+        if let Some(url) = spawn_health_stub("200 OK", "not json") {
+            assert!(fetch_watchdog(&client, Some(&url)).await.is_null());
+        }
+        if let Some(url) = spawn_health_stub("200 OK", r#"{"status":"ok"}"#) {
+            assert!(fetch_watchdog(&client, Some(&url)).await.is_null());
         }
     }
 }

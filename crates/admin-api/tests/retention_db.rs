@@ -135,6 +135,10 @@ async fn retention_job_and_health_e2e() -> Result<(), Box<dyn std::error::Error>
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["status"], "ok");
     assert!(body["retention"].is_null(), "no run recorded yet");
+    assert!(
+        body["watchdog"].is_null(),
+        "no gateway health URL configured in test config"
+    );
 
     let now = "2026-12-23T12:00:00Z".parse::<Timestamp>()?;
     let config = CleanupConfig::new(30);

@@ -96,6 +96,39 @@ guard.
   (`GATEWAY_PUBLIC_URL=http://…`), checks the fallback TwiML, the signed
   voicemail action and the log events end to end.
 
+## Watchdog pass-through + failsafe (T-052)
+
+- `src/watchdog.rs` — shared cloneable `Watchdog` handle (`Arc<Mutex<…>>`):
+  rolling p95 window `watchdog_window` (default `DEFAULT_WINDOW = 100`), budget
+  `watchdog_budget_ms` (default `BUDGET_MS = 3000`), sustain
+  `watchdog_sustain_secs` (default `DEFAULT_SUSTAIN_SECS = 120`). Config via
+  `GATEWAY_WATCHDOG_BUDGET_MS` / `GATEWAY_WATCHDOG_SUSTAIN_SECS` /
+  `GATEWAY_WATCHDOG_WINDOW` overlay (see `config.rs`).
+- State machine: p95 > budget starts `over_since`; any ≤-budget sample resets
+  the timer; sustained over-budget for `sustain` flips `Normal →
+  PassThrough` and records a `WatchdogEvent` (`PassThroughEntered`, logged
+  WARN `watchdog_event`). While pass-through, p95 ≤ budget flips back
+  `PassThrough → Normal` (`PassThroughRecovered`) — recovery hysteresis is the
+  rolling window aging out slow samples. Bounded event log
+  (`EVENT_LOG_CAPACITY = 256`).
+- Degradation hooks for the session pipeline: `effective_policy(&ModePolicy)`
+  forces message-only (`transfer = Never`, `take_message = true`,
+  `schedule_callback = false`); `apply_prompt(&str)` appends
+  `PASS_THROUGH_INSTRUCTION` (one short sentence, take name + message, end
+  without transfer/callback). No live VAD→ASR→Brain→TTS loop exists yet
+  (L-49), so wiring into a live call is deferred until the session loop lands.
+- `GET /health` now returns `{"status","version","watchdog":{"state","p95_ms",
+  "samples","budget_ms","window","sustain_ms","events":[…]}}`.
+  Admin-api `GET /health` adds a `watchdog` field by polling
+  `GATEWAY_HEALTH_URL` (null when unset/unreachable — fail-safe).
+- Tests: `crates/gateway/tests/watchdog_pass_through.rs` (synthetic latency
+  timeline: engages at 120 s sustained, recovers on healthy window, health
+  state + events), `src/watchdog.rs` unit tests, webhook hard-failure tests,
+  admin-api `fetch_watchdog` tests.
+- Dev drill: `scripts/drill-t052-watchdog-fallback.sh` runs the synthetic
+  timeline, boots the gateway, forces a hard failure, verifies fallback TwiML
+  on inbound + `FallbackUrl` route, `/health` watchdog state and log events.
+
 ## Mid-call failover swap engine (T-023)
 
 `src/swap.rs` — provider-agnostic session state machine for seamless provider
