@@ -1,4 +1,4 @@
-## Unreleased ([d5baa11..08b29e0](https://github.com/ddsha441981/drusty/compare/d5baa11..08b29e0))
+## Unreleased ([d5baa11..ccb5621](https://github.com/ddsha441981/drusty/compare/d5baa11..ccb5621))
 #### Bug Fixes
 - **(app)** pin lint old-target-api check for AGP 8.7 toolchain [T-067] - ([a00306f](https://github.com/ddsha441981/drusty/commit/a00306fcba15530623e46d9da591eafbe50f703c)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(ci)** install glib dev headers for livekit webrtc build [T-088] - ([20409e7](https://github.com/ddsha441981/drusty/commit/20409e7dcecb4e439ec6491468cbce0bfa5c588e)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -65,6 +65,7 @@
 - **(router)** mark T-018 done after QA pass [T-018] - ([1a91fae](https://github.com/ddsha441981/drusty/commit/1a91fae5640bab015e1bb1d091f02f6125869f8a)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** mark T-017 done after QA pass [T-017] - ([6709de1](https://github.com/ddsha441981/drusty/commit/6709de104dc33eb337b03f8fd3e48ae03603ca7b)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** mark T-016 done after QA pass [T-016] - ([24c59c0](https://github.com/ddsha441981/drusty/commit/24c59c0858605b37c45c1f144836859853841078)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(voice)** mark T-032 done after QA pass [T-032] - ([ccb5621](https://github.com/ddsha441981/drusty/commit/ccb5621abefa00034c097d7969980284fb24577f)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(voice)** mark T-031 done after QA pass [T-031] - ([08b29e0](https://github.com/ddsha441981/drusty/commit/08b29e05d96bad5e08284202322a92e7ebe9e774)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(voice)** mark T-029 done after QA pass [T-029] - ([b0398a9](https://github.com/ddsha441981/drusty/commit/b0398a9f3a2d7233ebd66598fd36655f2127b94f)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(voice)** mark T-027 done after QA pass [T-027] - ([fb85ee9](https://github.com/ddsha441981/drusty/commit/fb85ee94dd7952658be567775f2a79cf66337d55)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -77,6 +78,7 @@
 - **(workspace)** add core purity grep gate script [T-001] - ([6c6639b](https://github.com/ddsha441981/drusty/commit/6c6639bbe82f394c7499e902ee05914aaf785a46)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** scaffold cargo workspace with crate skeletons [T-001] - ([f036f5e](https://github.com/ddsha441981/drusty/commit/f036f5efe5ad2fbb0d7868900f8b350e11b12263)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Documentation
+- **(changelog)** regenerate from conventional commits [T-031] - ([b2c6c66](https://github.com/ddsha441981/drusty/commit/b2c6c669ffd49c110e80c4d68cd10ca368c0555d)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-029] - ([6e4ada7](https://github.com/ddsha441981/drusty/commit/6e4ada73895737c500514af95d02ff55d0801fda)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-027] - ([9de0daf](https://github.com/ddsha441981/drusty/commit/9de0daf6b704f71f1155582c6080fc2ccb0b402d)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-024] - ([dcdd139](https://github.com/ddsha441981/drusty/commit/dcdd139e921c651613a437c3b16deb3535474421)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -168,6 +170,7 @@
 - **(gateway)** tracing spans, health endpoint, log redaction hook [T-006] - ([647225c](https://github.com/ddsha441981/drusty/commit/647225c9043c2b13a374254472dae8d28337e1b9)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** mark T-005 done after QA pass [T-005] - ([fabd1ca](https://github.com/ddsha441981/drusty/commit/fabd1cadcca246590edd72d5b731919d652fe4b3)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** layered typed config with tokio watch hot-reload [T-005] - ([056d327](https://github.com/ddsha441981/drusty/commit/056d327f5fe466c30a1307fa65e6b69a88728ed2)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(harness)** latency harness with stage timers and nightly report [T-032] - ([add8d80](https://github.com/ddsha441981/drusty/commit/add8d801a778a59d5cb051645e988a0903589e8e)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(memory)** last-2 caller summaries injected into context [T-046] - ([a8bfca5](https://github.com/ddsha441981/drusty/commit/a8bfca5b6e364425424db108cdd74c57a8a72fb7)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(memory)** nightly retention delete and orphan cleanup [T-059] - ([d7b79e6](https://github.com/ddsha441981/drusty/commit/d7b79e6d1948f692cfb28f31427eceb3ace385fd)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(memory)** per-call digest and daily consolidated push [T-057] - ([cd26a08](https://github.com/ddsha441981/drusty/commit/cd26a0849034aa3883d4131d85daac2b352ef81c)) - [@ddsha441981](https://github.com/ddsha441981)
