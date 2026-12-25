@@ -286,6 +286,18 @@ async fn complete_summary(
     let meter = Meter::new(state.pool().clone(), PriceConfig::default());
     let mut last_error: Option<ports::BrainError> = None;
     for entry in &allowed {
+        // T-066: skip providers whose circuit breaker is open; the next
+        // candidate gets the request instead.
+        if !state.breaker().allow_at(entry.provider_id, Instant::now()) {
+            tracing::info!(
+                provider = %entry.provider_name,
+                provider_id = %entry.provider_id,
+                event = "summary_breaker_open",
+                "circuit breaker open; skipping candidate"
+            );
+            last_error = Some(ports::BrainError::RateLimited);
+            continue;
+        }
         // T-078: predictive drain skips keys past 80% of their cap; a
         // draining provider fails over to the next candidate instead of
         // sending a doomed request.
@@ -348,6 +360,9 @@ async fn complete_summary(
                     event = "summary_provider_failed",
                     "provider open failed; trying next candidate"
                 );
+                state
+                    .breaker()
+                    .record_failure_at(entry.provider_id, Instant::now());
                 record_key_error(state, tenant, key_id, &err).await;
                 last_error = Some(err);
                 continue;
@@ -375,10 +390,16 @@ async fn complete_summary(
                 event = "summary_stream_failed",
                 "provider stream failed; trying next candidate"
             );
+            state
+                .breaker()
+                .record_failure_at(entry.provider_id, Instant::now());
             record_key_error(state, tenant, key_id, &err).await;
             last_error = Some(err);
             continue;
         }
+        state
+            .breaker()
+            .record_success_at(entry.provider_id, Instant::now());
         record_key_success(state, tenant, key_id).await;
         let latency_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
         let input_tokens = estimate_tokens(messages);

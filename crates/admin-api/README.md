@@ -355,7 +355,7 @@ binary (the binary now spawns the T-047 `policy::run_outbox_consumer` onto an
   digest per stored summary (failed attempts and idempotent repeats do not
   push).
 
-## Retention job & Health API (T-059)
+## Retention job & Health API (T-059, T-052, T-066)
 
 - `retention_job::CleanupConfig` — `RETENTION_DAYS` env (default 30;
   invalid values warn `retention_config_invalid` and fall back to 30).
@@ -366,15 +366,25 @@ binary (the binary now spawns the T-047 `policy::run_outbox_consumer` onto an
   `DEFAULT_RETENTION_HOUR` (03:00 tenant-local, reusing `tenants.tz` +
   `policy::next_digest_at`); logs `retention_scheduled` / `retention_failed`.
   Spawned unconditionally from `main.rs`.
-- `GET /health` (authenticated) — `{"status":"ok","retention": null |
-  {"last_run_at","calls_deleted","transcripts_deleted","history_deleted",
-  "outbox_deleted"}, "watchdog": null | {…}}` from `memory::latest_run`
-  (T-066 Health page consumer). `watchdog` is forwarded from the gateway
-  `GET /health` at `GATEWAY_HEALTH_URL` (T-052), `null` when unset,
-  unreachable or malformed (fail-safe; logs `health_watchdog_unavailable` /
-  `health_watchdog_unreadable` without secrets).
+- `GET /health` (authenticated, `health::get`) — `{"status":"ok",
+  "generated_at", "retention": null | {"last_run_at","calls_deleted",
+  "transcripts_deleted","history_deleted","outbox_deleted"}, "watchdog":
+  null | {…}, "latency": {"window_hours":24,"stages":[{"stage","p50_ms",
+  "p95_ms","samples"}]}, "breakers": {"statuses":[…],"events":[…]},
+  "usage": {"window_days":14,"days":[{"day","cost_usd","events"}]}}`.
+  `retention` comes from `memory::latest_run`; `watchdog` is forwarded from
+  the gateway `GET /health` at `GATEWAY_HEALTH_URL` (T-052), `null` when
+  unset, unreachable or malformed (fail-safe; logs
+  `health_watchdog_unavailable` / `health_watchdog_unreadable` without
+  secrets). `latency` aggregates `usage_log.latency_ms > 0` over the last
+  24 h by task (`percentile_cont` p50/p95); `usage` is the last 14 UTC days
+  including zero days (`generate_series`); `breakers` reads the shared
+  `AppState::breaker()` (wired into `summary_job` provider attempts, T-066)
+  and resolves provider names from `providers` (fallback id).
 - Tests: `cargo test -p admin-api --test retention_db` (fixed clock 30-day
   window: expired call + transcript + history + delivered outbox deleted,
   fresh/undelivered kept, `/health` auth 401, null before first run, counts
-  after `run_once`); `retention_job` unit tests cover `fetch_watchdog`
-  forwarding and null fallbacks.
+  after `run_once`); `health_db` seeds usage, retention and breaker failures
+  plus a gateway stub and asserts the full `/health` snapshot; `health` unit
+  tests cover `fetch_watchdog` forwarding/null fallbacks and breaker state
+  naming.

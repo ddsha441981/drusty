@@ -19,6 +19,7 @@ use ports::notify::Notify;
 use ports::pii_vault::PiiVault;
 use ports::voice_room::VoiceRoom;
 use ports::Task;
+use router::breaker::Breaker;
 use router::budget::{Config as BudgetConfig, Store as BudgetStore};
 use router::drain::{Config as DrainConfig, Tracker as DrainTracker};
 use router::enforce::Tracker;
@@ -38,6 +39,7 @@ pub mod digests;
 pub mod drain_job;
 pub mod export;
 pub mod feedback;
+pub mod health;
 pub mod live_feed;
 pub mod modes;
 pub mod panel_auth;
@@ -253,6 +255,7 @@ pub struct AppState {
     idempotency: Mutex<HashMap<(Uuid, String), (u16, serde_json::Value)>>,
     sessions: panel_auth::PanelAuth,
     live: live_feed::LiveHub,
+    breaker: Breaker,
     voice_room: Option<VoiceRoomHandle>,
 }
 
@@ -297,6 +300,7 @@ impl AppState {
             idempotency: Mutex::new(HashMap::new()),
             sessions: panel_auth::PanelAuth::new(),
             live: live_feed::LiveHub::new(),
+            breaker: Breaker::new(router::breaker::Config::default()),
             voice_room: None,
         })
     }
@@ -424,6 +428,11 @@ impl AppState {
         &self.live
     }
 
+    /// Per-provider circuit breaker shared with the completion path (T-066).
+    pub fn breaker(&self) -> &Breaker {
+        &self.breaker
+    }
+
     /// Directory served statically for the panel SPA.
     pub fn panel_dir(&self) -> &std::path::Path {
         self.config.panel_dir()
@@ -504,7 +513,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/contacts/{alias}", get(contacts::lookup))
         .route("/calls/{call_id}/feedback", post(feedback::submit))
         .route("/feedback/stats", get(feedback::stats))
-        .route("/health", get(retention_job::health))
+        .route("/health", get(health::get))
         .route("/live/ws", get(live_feed::ws))
         .layer(middleware::from_fn_with_state(
             state.clone(),

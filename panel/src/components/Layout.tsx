@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { to: '/providers', label: 'Providers', end: false },
   { to: '/modes', label: 'Modes', end: false },
   { to: '/budgets', label: 'Budgets', end: false },
+  { to: '/health', label: 'Health', end: false },
 ];
 
 export function Layout({ onLogout }: { onLogout: () => void }): React.JSX.Element {

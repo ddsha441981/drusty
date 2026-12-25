@@ -7,7 +7,7 @@ is recorded in ADR-021.
 
 ```bash
 npm ci --ignore-scripts   # install exactly from package-lock.json
-npm run dev               # Vite dev server; proxies /auth, /providers, /keys, /routes, /modes, /feedback, /calls, /budgets, /live (non-HTML) to 127.0.0.1:8081
+npm run dev               # Vite dev server; proxies /auth, /providers, /keys, /routes, /modes, /feedback, /calls, /budgets, /health, /live (non-HTML) to 127.0.0.1:8081
 npm run check             # prettier --check + eslint + tsc --noEmit + vitest
 npm run build             # tsc --noEmit + vite build → dist/
 ```
@@ -108,6 +108,22 @@ server response. Tests (`src/test/BudgetsPage.test.tsx`) cover bars + table
 toggle, save payload, clearing caps, validation, server error and load
 failure; the Budgets page is in the axe baseline.
 
+## Health page (`/health`, T-066)
+
+Polls `GET /health` every 5 s (`useHealthConsole`) with a manual **Refresh**
+button and shows: **Watchdog** (state chip, rolling p95 vs budget, samples,
+sustain and transition events, or an unavailable state), **Retention last
+run** (timestamp + deleted calls/transcripts/history/outbox counts),
+**Latency p50/p95** per metered task stage (rolling 24 h, native
+`<progress>` bars + **Table** toggle), **Cost per day** (14 UTC days from
+`usage_log`, bars + **Table** toggle), and **Circuit breakers** (status
+table + newest-first event log with provider, transition and age). Every
+response is runtime-validated (`healthApi.ts`); malformed payloads surface
+as an alert instead of crashing. Tests (`src/test/HealthPage.test.tsx`) cover
+the seeded snapshot, both chart/table toggles, breaker/watchdog event logs,
+polling refresh on changed data, manual refresh and initial load failure; the
+Health page is in the axe baseline.
+
 ## Accessibility
 
 - Semantic landmarks (`header`, `nav[aria-label]`, `main`), skip link, ordered
@@ -128,6 +144,11 @@ failure; the Budgets page is in the axe baseline.
 - Providers page: labelled forms with `aria-describedby` errors, role=status
   ping results, text (not color-only) status chips, masked key `aria-label`
   context, scroll-wrapped table, keyboard reorder buttons alongside drag-drop.
+- Health page: native `<progress>` charts with stage/day-specific aria-labels,
+  a **Table** toggle (semantic table) next to every chart, text state chips,
+  labelled event lists (`Watchdog events`, `Breaker events`), scroll-wrapped
+  tables, `role="status"` poll status and `role="alert"` error region.
 - axe baseline in `src/test/axe.test.tsx` (jsdom; color-contrast disabled because
   jsdom has no layout): login page, auth shell, login error state, live page
-  with an active call, and Providers page — zero critical violations.
+  with an active call, Providers, Modes, Calls, Budgets and Health pages —
+  zero critical violations.
