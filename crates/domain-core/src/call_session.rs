@@ -1,10 +1,14 @@
 //! Total call-session state machine (T-013; architecture-spec §3).
 //!
-//! `CallState` has seven states and every `(state, trigger)` pair is defined:
+//! `CallState` has eight states and every `(state, trigger)` pair is defined:
 //! legal pairs transition and emit domain events; illegal pairs return a typed
 //! [`StateError`] and leave the session untouched. [`CallState::Ended`] is
 //! terminal — every trigger after it is rejected with
 //! [`StateError::AlreadyEnded`]. Pure logic: no I/O, no clock, no providers.
+//!
+//! Duration caps (T-076) enter [`CallState::Wrapping`] from any active state
+//! with `DurationCapReached`, play the graceful wrap copy, then finish with
+//! `WrapCompleted` -> `Ended`.
 
 use thiserror::Error;
 
@@ -23,19 +27,23 @@ pub enum CallState {
     Scheduling,
     /// Call is being transferred to the owner leg.
     Transferring,
+    /// Graceful wrap-up after the duration cap was reached (T-076); plays the
+    /// wrap copy and finishes with `WrapCompleted` (or caller hangup).
+    Wrapping,
     /// Call is over (terminal).
     Ended,
 }
 
 impl CallState {
     /// Every state in lifecycle order (exhaustive — used by table tests).
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Greeting,
         Self::Screening,
         Self::Conversing,
         Self::TakingMessage,
         Self::Scheduling,
         Self::Transferring,
+        Self::Wrapping,
         Self::Ended,
     ];
 
@@ -136,11 +144,15 @@ pub enum Trigger {
     TransferFailed,
     /// Caller hung up (or the call dropped).
     CallerHangup,
+    /// Call duration cap reached (T-076): any active state enters `Wrapping`.
+    DurationCapReached,
+    /// Graceful wrap copy finished playing (T-076): `Wrapping` -> `Ended`.
+    WrapCompleted,
 }
 
 impl Trigger {
     /// Representative of every trigger variant (table tests iterate this).
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::GreetingComplete,
         Self::ModeClassified(Mode::Normal),
         Self::UrgencyDetected(Urgency::High),
@@ -153,6 +165,8 @@ impl Trigger {
         Self::TransferCompleted,
         Self::TransferFailed,
         Self::CallerHangup,
+        Self::DurationCapReached,
+        Self::WrapCompleted,
     ];
 }
 
@@ -244,6 +258,8 @@ impl CallSession {
     /// | Scheduling | ScheduleCompleted | Ended | CallEnded |
     /// | Transferring | TransferCompleted | Ended | CallEnded |
     /// | Transferring | TransferFailed | TakingMessage | — |
+    /// | Greeting/Screening/Conversing/TakingMessage/Scheduling/Transferring | DurationCapReached | Wrapping | — |
+    /// | Wrapping | WrapCompleted | Ended | CallEnded |
     /// | any but Ended | CallerHangup | Ended | CallEnded |
     pub fn apply(&mut self, trigger: Trigger) -> Result<Vec<DomainEvent>, StateError> {
         use CallState as S;
@@ -285,6 +301,16 @@ impl CallSession {
             (S::Scheduling, T::ScheduleCompleted) => self.end(),
             (S::Transferring, T::TransferCompleted) => self.end(),
             (S::Transferring, T::TransferFailed) => self.transition(S::TakingMessage, vec![]),
+            (
+                S::Greeting
+                | S::Screening
+                | S::Conversing
+                | S::TakingMessage
+                | S::Scheduling
+                | S::Transferring,
+                T::DurationCapReached,
+            ) => self.transition(S::Wrapping, vec![]),
+            (S::Wrapping, T::WrapCompleted) => self.end(),
             (_, T::CallerHangup) => self.end(),
             (from, trigger) => Err(StateError::IllegalTransition { from, trigger }),
         }

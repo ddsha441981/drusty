@@ -283,7 +283,10 @@ impl ControlledSession {
         let state = self.session.state();
         if matches!(
             state,
-            CallState::Ended | CallState::TakingMessage | CallState::Scheduling
+            CallState::Ended
+                | CallState::Wrapping
+                | CallState::TakingMessage
+                | CallState::Scheduling
         ) {
             return Err(ControlError::InvalidState {
                 state,
@@ -326,7 +329,10 @@ impl ControlledSession {
         let state = self.session.state();
         if matches!(
             state,
-            CallState::Ended | CallState::Scheduling | CallState::Transferring
+            CallState::Ended
+                | CallState::Wrapping
+                | CallState::Scheduling
+                | CallState::Transferring
         ) {
             return Err(ControlError::InvalidState {
                 state,
@@ -398,6 +404,7 @@ pub fn state_name(state: CallState) -> &'static str {
         CallState::TakingMessage => "taking_message",
         CallState::Scheduling => "scheduling",
         CallState::Transferring => "transferring",
+        CallState::Wrapping => "wrapping",
         CallState::Ended => "ended",
     }
 }
@@ -605,6 +612,39 @@ mod tests {
             assert_eq!(state, CallState::Ended);
             assert!(accepted);
         }
+    }
+
+    #[test]
+    fn wrapping_state_rejects_accept_and_take_message_but_allows_decline() {
+        let (session, _) = CallSession::start();
+        let mut session = ControlledSession::new(session);
+        assert!(session.apply_trigger(Trigger::DurationCapReached).is_ok());
+        assert_eq!(session.state(), CallState::Wrapping);
+        assert_eq!(state_name(CallState::Wrapping), "wrapping");
+        assert_eq!(
+            session.apply_action(CallAction::Accept),
+            Err(ControlError::InvalidState {
+                state: CallState::Wrapping,
+                action: CallAction::Accept,
+            })
+        );
+        assert_eq!(
+            session.apply_action(CallAction::TakeMessage),
+            Err(ControlError::InvalidState {
+                state: CallState::Wrapping,
+                action: CallAction::TakeMessage,
+            })
+        );
+        let declined = session.apply_action(CallAction::Decline);
+        assert_eq!(
+            declined,
+            Ok(ActionResult {
+                action: CallAction::Decline,
+                status: ActionStatus::Applied,
+                state: CallState::Ended,
+                events: vec![DomainEvent::CallEnded],
+            })
+        );
     }
 
     #[test]

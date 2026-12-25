@@ -186,6 +186,9 @@ pub(crate) fn state_instruction(state: CallState) -> &'static str {
         CallState::Transferring => {
             "Call state: TRANSFERRING. Tell the caller you are connecting them; do not promise the transfer will complete."
         }
+        CallState::Wrapping => {
+            "Call state: WRAPPING. The call duration limit is reached; speak only the configured wrap line once, then end the call."
+        }
         CallState::Ended => {
             "Call state: ENDED. The call is over; do not produce further speech."
         }

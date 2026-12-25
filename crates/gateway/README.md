@@ -16,6 +16,12 @@ Call gateway: TwiML webhook, Media Streams WebSocket and session orchestration.
   `fillers`); `Config::copy_for(mode)` resolves base + override with
   blank/empty fallback to defaults (ADR-008/009). Legacy `filler = "..."` is
   still accepted as a one-phrase bank; `fillers` wins in the same layer.
+- Duration caps (T-076): `max_call_duration_secs` (default 300),
+  `spam_max_call_duration_secs` (default 60, tighter spam-tier cap),
+  `wrap_message` (default natural Hinglish wrap copy); `CopyDeck` carries the
+  resolved per-mode `max_call_duration_secs` + `wrap_message`
+  (`copy_for(Some("spam"))` selects the spam cap, blank wrap falls back to
+  default).
 - Secrets (`MASTER_KEY`, `DATABASE_URL`, `ADMIN_PASSWORD`) come from env only
   (`Secrets::from_env`); config overlays reject unknown keys.
 - Admin-api override path (later): validate payload → `Overlay` → persist
@@ -128,6 +134,23 @@ guard.
 - Dev drill: `scripts/drill-t052-watchdog-fallback.sh` runs the synthetic
   timeline, boots the gateway, forces a hard failure, verifies fallback TwiML
   on inbound + `FallbackUrl` route, `/health` watchdog state and log events.
+
+## Duration caps with graceful wrap (T-076)
+
+- `Config::copy_for(mode)` resolves `CopyDeck { max_call_duration_secs,
+  wrap_message, .. }`: normal 300 s, spam-tier 60 s via
+  `spam_max_call_duration_secs`, overrideable through `Overlay`
+  (`max_call_duration_secs`, `spam_max_call_duration_secs`, `wrap_message`);
+  blank wrap copy falls back to the natural Hinglish default.
+- Session loop integration: `policy::DurationGuard` carries the timer branch
+  (`wait_until_due`) and drives the domain `Wrapping` transition
+  (`DurationCapReached` / `WrapCompleted`). `crates/gateway/tests/
+  duration_cap_fixture.rs` replays a deterministic long-call fixture under
+  `tokio::time::pause`: wraps at exactly 300 s (normal, Conversing) and 60 s
+  (spam tier, TakingMessage), pumps the wrap copy through `tts_pump` as
+  fixture PCM frames (3 × 20 ms outbound frames), ends cleanly with
+  `CallEnded`, and confirms the pre-wrap transcript turns are all preserved.
+  Live session loop wiring remains deferred with L-49.
 
 ## Mid-call failover swap engine (T-023)
 

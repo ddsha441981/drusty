@@ -28,4 +28,4 @@ uuid = "1"
 async-trait = "0.1"
 fcm = { version = "0.1", path = "../adapters/fcm", features = ["mock"] }
 uuid = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }

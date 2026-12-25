@@ -267,3 +267,33 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
   parser); `cargo test -p policy --test reason_capture` (scripted cheap Brain:
   default Hinglish question + category capture, custom categories/fenced
   response, raw-number refusal before model, typed invalid/brain errors).
+
+## Duration caps with graceful wrap (T-076; ADR-016)
+
+- `policy::cap` (`DurationCapConfig`, `DurationGuard`, `GuardAction`,
+  `DurationError`): strict JSON config `{ "max_call_secs": 300,
+  "spam_cap_secs": 60, "wrap_message": "..." }` (defaults 5 min normal,
+  1 min spam tier, natural Hinglish wrap copy
+  `DEFAULT_WRAP_MESSAGE = "Ji, is call ka time poora ho gaya hai. Main ab
+  call band kar raha hoon. Dhanyavaad!"`); validation bounds caps (1 s–24 h),
+  keeps spam ≤ normal, trims non-empty wrap copy ≤ 240 chars, rejects raw
+  phone-number runs, unknown fields and wrong types. `cap_secs_for(mode)`
+  returns the tighter spam cap for mode slug `spam` (case-insensitive),
+  normal cap otherwise.
+- `DurationGuard::new(cap_secs, wrap_message, started)` /
+  `from_config(config, mode, started)` — overrideable start instant (`0`
+  disables the cap; blank wrap falls back to default). `deadline()`,
+  `remaining(now)`, `is_due(now)`, and async `wait_until_due()` for the
+  session-loop `tokio::select!` timer branch (pending forever when disabled).
+  `enforce(&mut CallSession, now)` applies `Trigger::DurationCapReached` from
+  any active state → `Wrapping` and returns `GuardAction::Wrap { message }`
+  for TTS (idempotent `AlreadyWrapping` / `Ended`); `complete_wrap(&mut
+  CallSession)` applies `Trigger::WrapCompleted` → `Ended` with `CallEnded`.
+  Logs `duration_cap_reached` (state_before, cap_secs — no PII).
+- Tests: `cargo test -p policy --lib cap` (strict config validation, spam vs
+  normal caps, wrap from every active state, paused-clock timer wake at
+  exact deadline, idempotence/error paths); gateway fixture
+  `crates/gateway/tests/duration_cap_fixture.rs` replays a long call under a
+  paused clock, asserts wrap at 300 s normal / 60 s spam, plays the wrap copy
+  through `tts_pump` with fixture PCM frames, and checks the transcript stays
+  complete with a clean `Ended` + `CallEnded`.

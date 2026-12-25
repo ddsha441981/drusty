@@ -25,6 +25,10 @@ use tokio::sync::watch;
 
 /// Code-default values for gateway configuration.
 pub const DEFAULT_MAX_CALL_DURATION_SECS: u64 = 300;
+/// Tighter default per-call cap in seconds for spam-flagged callers (T-076).
+pub const DEFAULT_SPAM_MAX_CALL_DURATION_SECS: u64 = 60;
+/// Graceful Hinglish wrap copy spoken when the duration cap fires (T-076).
+pub const DEFAULT_WRAP_MESSAGE: &str = policy::DEFAULT_WRAP_MESSAGE;
 /// Seconds of caller silence before the silence prompt fires.
 pub const DEFAULT_SILENCE_PROMPT_SECS: u64 = 5;
 /// Gentle Hinglish prompt after caller silence (T-031). No fabricated claims
@@ -76,6 +80,11 @@ pub struct CopyDeck {
     pub silence_prompt: String,
     /// Non-empty filler phrases rotated across swaps/gaps.
     pub fillers: Vec<String>,
+    /// Effective per-call duration cap in seconds for this mode (T-076);
+    /// spam callers get the tighter spam-tier cap.
+    pub max_call_duration_secs: u64,
+    /// Graceful wrap copy spoken once when the duration cap fires (T-076).
+    pub wrap_message: String,
 }
 
 /// Per-mode copy overrides (T-031); unset fields inherit the base config.
@@ -95,6 +104,10 @@ pub struct ModeCopy {
 pub struct Config {
     /// Hard cap on call duration in seconds (MEMORY §4: 5-minute cap).
     pub max_call_duration_secs: u64,
+    /// Tighter cap in seconds for spam-flagged callers (T-076).
+    pub spam_max_call_duration_secs: u64,
+    /// Graceful wrap copy spoken when the duration cap fires (T-076).
+    pub wrap_message: String,
     /// Silence duration before the agent prompts the caller.
     pub silence_prompt_secs: u64,
     /// Gentle prompt spoken after caller silence (T-031).
@@ -128,6 +141,8 @@ impl Config {
     pub fn code_defaults() -> Self {
         Self {
             max_call_duration_secs: DEFAULT_MAX_CALL_DURATION_SECS,
+            spam_max_call_duration_secs: DEFAULT_SPAM_MAX_CALL_DURATION_SECS,
+            wrap_message: DEFAULT_WRAP_MESSAGE.to_owned(),
             silence_prompt_secs: DEFAULT_SILENCE_PROMPT_SECS,
             silence_prompt: DEFAULT_SILENCE_PROMPT.to_owned(),
             greeting: DEFAULT_GREETING.to_owned(),
@@ -157,6 +172,12 @@ impl Config {
     pub fn apply(&mut self, overlay: &Overlay) {
         if let Some(v) = overlay.max_call_duration_secs {
             self.max_call_duration_secs = v;
+        }
+        if let Some(v) = overlay.spam_max_call_duration_secs {
+            self.spam_max_call_duration_secs = v;
+        }
+        if let Some(v) = &overlay.wrap_message {
+            self.wrap_message = v.clone();
         }
         if let Some(v) = overlay.silence_prompt_secs {
             self.silence_prompt_secs = v;
@@ -217,6 +238,9 @@ impl Config {
     pub fn copy_for(&self, mode: Option<&str>) -> CopyDeck {
         let base_fillers = clean_fillers(&self.fillers);
         let base_prompt = self.silence_prompt.trim();
+        let base_wrap = self.wrap_message.trim();
+        let is_spam =
+            mode.is_some_and(|name| name.trim().eq_ignore_ascii_case(policy::SPAM_MODE_NAME));
         let mut copy = CopyDeck {
             silence_prompt_secs: self.silence_prompt_secs,
             silence_prompt: if base_prompt.is_empty() {
@@ -228,6 +252,16 @@ impl Config {
                 default_fillers()
             } else {
                 base_fillers
+            },
+            max_call_duration_secs: if is_spam {
+                self.spam_max_call_duration_secs
+            } else {
+                self.max_call_duration_secs
+            },
+            wrap_message: if base_wrap.is_empty() {
+                DEFAULT_WRAP_MESSAGE.to_owned()
+            } else {
+                base_wrap.to_owned()
             },
         };
         if let Some(overlay) = mode.and_then(|name| self.mode_copy.get(name)) {
@@ -274,6 +308,10 @@ fn default_fillers() -> Vec<String> {
 pub struct Overlay {
     /// Overrides [`Config::max_call_duration_secs`].
     pub max_call_duration_secs: Option<u64>,
+    /// Overrides [`Config::spam_max_call_duration_secs`] (T-076).
+    pub spam_max_call_duration_secs: Option<u64>,
+    /// Overrides [`Config::wrap_message`] (T-076).
+    pub wrap_message: Option<String>,
     /// Overrides [`Config::silence_prompt_secs`].
     pub silence_prompt_secs: Option<u64>,
     /// Overrides [`Config::silence_prompt`].
@@ -435,6 +473,9 @@ mod tests {
     fn code_defaults_match_hard_constraints() {
         let c = Config::code_defaults();
         assert_eq!(c.max_call_duration_secs, 300);
+        assert_eq!(c.spam_max_call_duration_secs, 60);
+        assert_eq!(c.wrap_message, DEFAULT_WRAP_MESSAGE);
+        assert_eq!(c.wrap_message, policy::DEFAULT_WRAP_MESSAGE);
         assert_eq!(c.silence_prompt_secs, 5);
         assert_eq!(c.silence_prompt, DEFAULT_SILENCE_PROMPT);
         assert_eq!(c.fillers, default_fillers());
@@ -586,6 +627,33 @@ fillers = ["interview filler"]
 
         let normal = resolved.copy_for(Some("normal"));
         assert_eq!(normal, base);
+    }
+
+    #[test]
+    fn duration_cap_spam_tier_and_wrap_overlay_apply() {
+        let resolved = resolve(&[Overlay {
+            max_call_duration_secs: Some(240),
+            spam_max_call_duration_secs: Some(45),
+            wrap_message: Some("Samay poora hua. Dhanyavaad!".to_owned()),
+            ..Overlay::default()
+        }]);
+        let normal = resolved.copy_for(Some("normal"));
+        assert_eq!(normal.max_call_duration_secs, 240);
+        assert_eq!(normal.wrap_message, "Samay poora hua. Dhanyavaad!");
+        let spam = resolved.copy_for(Some("spam"));
+        assert_eq!(spam.max_call_duration_secs, 45);
+        assert_eq!(spam.wrap_message, normal.wrap_message);
+        assert_eq!(resolved.copy_for(None).max_call_duration_secs, 240);
+
+        let fallback = resolve(&[Overlay {
+            wrap_message: Some("   ".to_owned()),
+            ..Overlay::default()
+        }]);
+        assert_eq!(
+            fallback.copy_for(Some("spam")).wrap_message,
+            DEFAULT_WRAP_MESSAGE
+        );
+        assert_eq!(fallback.copy_for(Some("spam")).max_call_duration_secs, 60);
     }
 
     #[test]

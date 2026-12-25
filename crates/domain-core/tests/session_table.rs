@@ -1,7 +1,7 @@
 //! Exhaustive table-driven coverage of every `(state, trigger)` pair (T-013).
 //!
 //! `LEGAL` lists every legal transition with its expected target state and
-//! emitted events. The test walks all 7 states × 12 trigger representatives:
+//! emitted events. The test walks all 8 states × 14 trigger representatives:
 //! pairs listed in `LEGAL` must transition as declared, all others must
 //! return the right `StateError` and leave the session untouched.
 
@@ -108,6 +108,54 @@ const LEGAL: &[Row] = &[
     },
     Row {
         from: S::Greeting,
+        trigger: T::DurationCapReached,
+        to: S::Wrapping,
+        events: &[],
+    },
+    Row {
+        from: S::Screening,
+        trigger: T::DurationCapReached,
+        to: S::Wrapping,
+        events: &[],
+    },
+    Row {
+        from: S::Conversing,
+        trigger: T::DurationCapReached,
+        to: S::Wrapping,
+        events: &[],
+    },
+    Row {
+        from: S::TakingMessage,
+        trigger: T::DurationCapReached,
+        to: S::Wrapping,
+        events: &[],
+    },
+    Row {
+        from: S::Scheduling,
+        trigger: T::DurationCapReached,
+        to: S::Wrapping,
+        events: &[],
+    },
+    Row {
+        from: S::Transferring,
+        trigger: T::DurationCapReached,
+        to: S::Wrapping,
+        events: &[],
+    },
+    Row {
+        from: S::Wrapping,
+        trigger: T::WrapCompleted,
+        to: S::Ended,
+        events: &[E::CallEnded],
+    },
+    Row {
+        from: S::Wrapping,
+        trigger: T::CallerHangup,
+        to: S::Ended,
+        events: &[E::CallEnded],
+    },
+    Row {
+        from: S::Greeting,
         trigger: T::CallerHangup,
         to: S::Ended,
         events: &[E::CallEnded],
@@ -175,6 +223,7 @@ fn session_in(state: CallState) -> CallSession {
             T::ModeClassified(Mode::Normal),
             T::Decide(D::Transfer),
         ],
+        S::Wrapping => &[T::DurationCapReached],
         S::Ended => &[T::CallerHangup],
     };
     for trigger in path {

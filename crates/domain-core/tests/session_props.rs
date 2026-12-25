@@ -20,6 +20,8 @@ fn arb_trigger() -> impl Strategy<Value = Trigger> {
         Just(Trigger::TransferCompleted),
         Just(Trigger::TransferFailed),
         Just(Trigger::CallerHangup),
+        Just(Trigger::DurationCapReached),
+        Just(Trigger::WrapCompleted),
     ]
 }
 
