@@ -9,6 +9,7 @@ pub mod digests;
 pub mod events;
 pub mod flow;
 pub mod guard;
+pub mod interview;
 pub mod modes;
 pub mod tier1;
 pub mod tools;
@@ -36,6 +37,12 @@ pub use guard::{
     render_mode_prompt, render_mode_prompt_with_history, AvailabilityConfig, NightGuardConfig,
     NightGuardError, NightGuardNotification, NightGuardOutcome, AVAILABILITY_HARD_RULE,
     NO_DETAILS_HARD_RULE,
+};
+pub use interview::{
+    hr_config, hr_policy, render_interview_prompt, HrPromptError, IntentVerification,
+    PolicyAnswerError, PolicyAnswers, PolicyTopic, DEFAULT_SLOT_OFFER, INTERVIEW_CONTEXT_CARD,
+    INTERVIEW_HARD_RULE, INTERVIEW_SYSTEM_PROMPT, MAX_POLICY_ANSWER_CHARS, RESUME_CARD_EMPTY,
+    RESUME_CARD_LOCKED,
 };
 pub use modes::{
     load_configs, next_change, prompt_version, DetailSharing, LanguageMix, ModeConfig, ModeError,

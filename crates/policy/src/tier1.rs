@@ -166,7 +166,7 @@ pub fn active_mode(session: &CallSession, known_caller: bool) -> ModeKind {
         .unwrap_or_else(|| initial_mode(known_caller))
 }
 
-fn state_instruction(state: CallState) -> &'static str {
+pub(crate) fn state_instruction(state: CallState) -> &'static str {
     match state {
         CallState::Greeting => {
             "Call state: GREETING. Greet briefly, disclose that you are an AI assistant, and wait for the caller. Share no personal details yet."

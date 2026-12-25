@@ -32,7 +32,7 @@ const DIGIT_WORDS: &[&str] = &[
     "nau", "das",
 ];
 
-fn phone_regex() -> Option<&'static Regex> {
+pub(crate) fn phone_regex() -> Option<&'static Regex> {
     static PHONE: OnceLock<Option<Regex>> = OnceLock::new();
     PHONE
         .get_or_init(|| Regex::new(PHONE_PATTERN).ok())

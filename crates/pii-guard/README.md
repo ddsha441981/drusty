@@ -39,3 +39,20 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
 - Corpus + latency: `tests/scrub_corpus.rs` (14 Hinglish/English fixtures,
   1000 synthetic mobiles, short-digit preservation, p95 < 20 ms with logged
   latency line).
+
+## Redacted resume card (T-041; ADR-015, security-privacy §3)
+
+- `CandidateCard::from_raw(raw)` (`src/resume.rs`): builds the only resume
+  text allowed into a mode context card. Lines containing a phone number
+  (reusing the scrubber's phone regex), an email address or a contact/profile
+  URL (`http(s)://`, `www.`, `linkedin.com/`) are dropped entirely — contact
+  labels like `Email:` cannot survive. Blank lines are removed, professional
+  lines are kept, and the card is capped at `MAX_RESUME_CARD_CHARS` (2000)
+  characters on a char boundary.
+- `contains_contact_details(text)`: boundary check used by policy-answer
+  validation (true for phone/email/contact URL lines).
+- `Debug` prints `CandidateCard(<redacted>)`; card contents never enter logs
+  or errors through formatting.
+- Tests: `cargo test -p pii-guard resume` (contact lines dropped, professional
+  content kept, empty/contact-only input safe, char-boundary cap, debug
+  redaction).

@@ -125,3 +125,38 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
 - `render_mode_prompt` privacy fix: `DetailSharing::None` modes (Anonymous/Spam) never receive an availability status or `AVAILABILITY_HARD_RULE`; `{{availability}}` becomes `not shared` and `NO_DETAILS_HARD_RULE` is appended. Availability-only modes keep the ADR-008 behavior.
 - Migration `0013_tier1_modes` updates the seeded personal-tenant `normal`/`anonymous` rows (Tier-1 prompts/context cards, `shubh_enhi_ads` voice, Anonymous `caller_memory_depth: 0`); down restores the 0004 seed copy.
 - Tests: `cargo test -p policy --lib tier1`; `cargo test -p policy --test tier1_modes` (config/migration parity, 16-probe Hindi/English/Hinglish subset across Name/Number/Address/PromptExtraction with short/natural/digit-free copy and no availability leak, all 20 tracked fixtures render guards, Normal message-taking flow Greeting→Screening→Conversing→TakingMessage→Ended on 12 service/family/friend fixtures); `cargo test -p policy guard` includes the no-details privacy case; `modes_db` asserts the migrated seeds equal the builders.
+
+## Interview/HR mode (T-041; ADR-016, ADR-008, ADR-015, ADR-026)
+
+- `hr_config()` / `hr_policy()` — validated Interview/HR config: formal-English
+  prompt with mirror-language rule, confirmed voice `shubh_enhi_ads` (rate
+  1.0, language mix `english`), `detail_sharing: availability_only`,
+  owner-approved transfer, message-taking + callback scheduling, default
+  caller memory. `INTERVIEW_SYSTEM_PROMPT` + `INTERVIEW_CONTEXT_CARD`
+  (`Redacted resume card (no phone or email): {{resume_redacted}}`).
+- `CandidateCard` (`pii_guard`) — raw resume goes through the redacted-card
+  generator; phone/email/contact-URL lines are dropped entirely before prompt
+  injection (card capped at 2000 chars).
+- `IntentVerification::{Unverified, Verified}` + `from_flag(bool)` — classifier
+  verified-intent flag. `render_interview_prompt(mode, state, availability,
+  intent, resume, answers)` locks the card (`RESUME_CARD_LOCKED`, zero resume
+  content) while unverified, injects only the redacted card when verified
+  (`RESUME_CARD_EMPTY` when empty), always appends the policy answers block,
+  state instruction and `INTERVIEW_HARD_RULE` (re-appended if an admin edit
+  strips them, and a stripped `{{resume_redacted}}` placeholder is repaired at
+  render time).
+- `PolicyAnswers { salary, notice_period, interview_slot }` — strict optional
+  JSON config (`from_json`, `validate`; single-line, ≤240 chars, no contact
+  details/template tokens, errors never echo values). `PolicyTopic::{Salary,
+  NoticePeriod, InterviewSlot}` with `ALL`/`label`/`fallback` and
+  `answer_for(topic)`. Configured answers render verbatim; unconfigured topics
+  render honest fallback copy (`Not configured…` / `DEFAULT_SLOT_OFFER`),
+  never invented values. Errors: `PolicyAnswerError`, `HrPromptError`.
+- Migration `0014_interview_mode` updates the seeded personal-tenant
+  `interview` row (prompt/context card/voice; down restores 0004 seed copy).
+- Tests: `cargo test -p policy --lib interview`; `cargo test -p policy --test
+  interview_mode` (migration parity, contact-free redaction + unverified lock
+  + admin-edit repair, policy Q matrix configured/fallback/partial/invalid,
+  HR fixture call flow over the 4 tracked HR fixtures with session-dump
+  contact scan); `modes_db` asserts the migrated interview seed equals the
+  builder.
