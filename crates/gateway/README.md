@@ -132,6 +132,50 @@ swaps (ADR-010):
   and never the discarded partial), two-drop budget with merged history, and
   budget exhaustion.
 
+## Mid-call mode switch (T-044; ADR-016, ADR-010)
+
+`src/midcall.rs` — mode switches reuse the T-023 swap engine as a proactive
+`Trigger::request()` (honored only at a sentence boundary):
+
+- Signals: `SwitchSignal::Classified(Classification)` is the T-043 classifier
+  upgrade; the confidence gate decides (`gated_mode`) and low confidence /
+  same-mode hints return `SwitchOutcome::Stay` (no swap, no duplicate event).
+  `SwitchSignal::Explicit { mode, origin }` (`caller_request`, `owner_override`,
+  `contact_label`) bypasses the gate but always carries `Unverified` intent so
+  the Interview resume card stays locked (T-041).
+- `SwitchController::{new, target_for, decide}` resolves a target `ModeTarget
+  { mode, prompt, voice: VoiceParams, policy, intent }`: Interview renders via
+  `render_interview_prompt` (locked or redacted resume card + policy answers),
+  other modes via `render_state_prompt` (Anonymous guards re-applied). Voice
+  params come from `ModeConfig::tts_params()`.
+- `SwitchFlow::{new, handle, push_caller, history, respond}` wires the shared
+  `CallSession`, swap `Engine`, `SwitchHandle` and a `ports::Brain` through
+  `BrainSource` (system message = target prompt + `DEFAULT_CONTINUE_INSTRUCTION`
+  when replaying history; Caller→User / Agent→Assistant replay, canonical
+  history preserved across the switch). `SwitchHandle::{request, session,
+  target, trigger}` lets out-of-band signals request a switch at the next
+  boundary; requests outside a turn update the target without firing the
+  trigger.
+- Events: `decide` applies `Trigger::ModeClassified` (and gated
+  `UrgencyDetected`) to the session, emitting `DomainEvent::ModeDetected`
+  (+ optional `UrgencyAlarm`) — the T-047 owner push updates the notification
+  in place (`event=mode_detected`, `update=true`, `mode=<canonical>`).
+- Voice boundary: `voice_dispatches(events, initial, next)` maps swap events to
+  per-sentence TTS dispatches; sentences and the filler before a requested
+  `Swap` use the outgoing voice, dispatches after it use the incoming voice; a
+  `Dropped` failover swap keeps the active voice. No sentence is split across
+  voices.
+- Tests: unit tests in `midcall.rs` (config validation/target mapping,
+  classifier gate + explicit + illegal state, locked-resume explicit switch,
+  voice dispatch boundary); `tests/mode_switch.rs`: scripted anonymous →
+  interview switch (continuity in history + replay, event order, T-047
+  notification stub receives `mode=interview` update), deterministic fixture
+  audio check (constant-voice 20 ms frames, single transition at the swap
+  boundary), low-confidence no-swap, mid-sentence explicit signal waits for
+  the boundary with resume locked.
+- Not yet wired into the gateway media session app (L-49 voice pipeline
+  integration); `SwitchFlow` is the integration point.
+
 ## Silence handler + filler bank (T-031)
 
 `src/silence.rs` — deterministic caller-silence detection and filler phrases:

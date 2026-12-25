@@ -9,6 +9,7 @@ pub mod harness;
 pub mod health;
 pub mod identity;
 pub mod media;
+pub mod midcall;
 pub mod mulaw;
 pub mod pipelining;
 pub mod room_bridge;
