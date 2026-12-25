@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { BudgetsPage } from '../pages/BudgetsPage';
 import { CallsPage } from '../pages/CallsPage';
+import { HealthPage } from '../pages/HealthPage';
 import { ModesPage } from '../pages/ModesPage';
 import { ProvidersPage } from '../pages/ProvidersPage';
 import { AuthProvider } from '../auth';
 import { installFetch, installWebSocket, latestSocket, sampleLiveCall } from './helpers';
 import { installBudgetsFake } from './budgetsFake';
 import { installCallsFake } from './callsFake';
+import { installHealthFake } from './healthFake';
 import { installModesFake } from './modesFake';
 import { installProvidersFake } from './providersFake';
 
@@ -119,6 +121,14 @@ describe('axe baseline', () => {
     installBudgetsFake();
     const { container } = render(<BudgetsPage />);
     await screen.findByRole('heading', { name: 'Current spend vs caps' });
+    expect(await criticalViolations(container)).toEqual([]);
+  });
+
+  it('health page with charts, breaker events and watchdog has zero critical violations', async () => {
+    installHealthFake();
+    const { container } = render(<HealthPage />);
+    await screen.findByRole('heading', { name: 'Latency p50/p95' });
+    await screen.findByRole('table', { name: 'Circuit breaker status' });
     expect(await criticalViolations(container)).toEqual([]);
   });
 

@@ -72,6 +72,23 @@ export function installFetch(options: Partial<FakeServer> = {}): FakeServer {
       if (url === '/feedback/stats' && method === 'GET') {
         return json({ modes: [], monthly: [] }, 200);
       }
+      if (url === '/health' && method === 'GET') {
+        return json(
+          {
+            status: 'ok',
+            generated_at: '2026-12-26T10:00:00Z',
+            retention: null,
+            watchdog: null,
+            latency: { window_hours: 24, stages: [] },
+            breakers: { statuses: [], events: [] },
+            usage: {
+              window_days: 14,
+              days: [{ day: '2026-12-26', cost_usd: 0, events: 0 }],
+            },
+          },
+          200,
+        );
+      }
       return new Response('not found', { status: 404 });
     },
   );
