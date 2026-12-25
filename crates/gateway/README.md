@@ -211,3 +211,44 @@ else sees them (ADR-015):
   synthetic token stream that blocks tokens 2+ until TTS dispatch #1 fires
   (prints `pipelining_dispatch_timeline`); TTS failure, LLM error and invalid
   params paths.
+
+## Caller VAD, endpointing and barge-in (T-029)
+
+- `src/vad.rs` — `Silero` runs the official Silero VAD v6.2.2 ONNX model via
+  pure-Rust `tract-onnx` (the `ort` fallback was rejected because static
+  onnxruntime + `libwebrtc` in the gateway binary fail to link with duplicate
+  `google::protobuf` symbols). The model is embedded at compile time from
+  `assets/silero_vad.onnx` (MIT, SHA-256 + provenance in `assets/README.md`);
+  `Silero::from_configured(Config.vad_model_path, sr)` overrides it from disk.
+  Frames are 32 ms: 16 kHz = 512 samples + 64 carried context, 8 kHz = 256 + 32;
+  recurrent state is `[2, 1, 128]`. `push_samples` buffers partial frames,
+  `process_frame` scores one frame and `reset` clears state/context/pending.
+  The tract plan is built with `into_runnable()` (`into_optimized()` rejects
+  the model's `If` branches).
+- Config (`src/config.rs`, hot-reload overlay): `vad_threshold_milli` (default
+  500), `vad_min_speech_ms` (default 64 = 2 frames), `vad_endpoint_silence_ms`
+  (default 224 = 7 frames, frame-quantized endpoint latency 224 ms ≤ 250 ms
+  budget), `vad_model_path` (optional override). `EndpointingConfig` clamps the
+  threshold to 0..=1000 and durations to ≥1 ms, and quantizes to 32 ms frames;
+  active speech uses a `threshold - 0.15` hysteresis end threshold.
+- `EndpointDetector::push(prob)` emits `SpeechStart { onset_ms, detected_ms }`
+  after `min_speech_frames` contiguous high frames and `SpeechEnd
+  { detected_ms, endpoint_latency_ms }` after `endpoint_silence_frames` low
+  frames; blips shorter than min speech are ignored.
+- `BargeInMonitor` keeps VAD scoring while TTS plays (`set_tts_active(true)`
+  closes the mic path); confirmed caller speech during TTS becomes
+  `EndpointEvent::BargeIn { onset_ms, detected_ms, latency_ms }`, clears
+  `tts_active`, opens `mic_open` and increments `barge_ins`.
+- Pipelining barge-in path: `RunningTurn::barge_in()` signals a watch channel
+  that cancels both the LLM reader and TTS worker with
+  `PipelineError::BargedIn`; `RunningTurn::flush_audio() -> AudioFlush
+  { chunks, samples }` drains queued PCM chunks without blocking, and
+  `tts_pump::flush_outbound(&mut rx) -> FlushSummary { frames, samples }`
+  drains queued `Outbound` messages while leaving the channel usable.
+- Tests: deterministic unit coverage in `src/vad.rs`, `src/tts_pump.rs` and
+  `src/pipelining.rs` (barge-in test logs `barge_in_flush_timing`); ignored
+  live fixture suite `tests/live_vad.rs` replays the 20 local T-026 PCM clips
+  and a constructed barge-in clip:
+  `cargo test -p gateway --release --test live_vad -- --ignored --nocapture`
+  (release profile because debug tract inference is too slow for the 150 ms
+  wall-clock assertion; logical detection latency is 64 ms).

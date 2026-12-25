@@ -34,6 +34,13 @@ pub const DEFAULT_FILLER: &str = "ek second…";
 /// Maximum characters buffered without sentence punctuation before the
 /// splitter forces a split at a natural boundary (T-030 length heuristic).
 pub const DEFAULT_SENTENCE_MAX_CHARS: usize = 180;
+/// Default Silero VAD speech probability threshold in thousandths (T-029).
+pub const DEFAULT_VAD_THRESHOLD_MILLI: u16 = 500;
+/// Default contiguous speech required to confirm speech start (T-029).
+pub const DEFAULT_VAD_MIN_SPEECH_MS: u64 = 64;
+/// Default trailing caller silence before end-of-speech (T-029 aggressive
+/// endpointing: seven 32 ms Silero frames = 224 ms, inside the 250 ms budget).
+pub const DEFAULT_VAD_ENDPOINT_SILENCE_MS: u64 = 224;
 
 /// Errors produced while loading configuration layers.
 #[derive(Debug, thiserror::Error)]
@@ -59,6 +66,14 @@ pub struct Config {
     pub filler: String,
     /// Sentence splitter length-heuristic limit in characters (T-030).
     pub sentence_max_chars: usize,
+    /// Silero VAD speech probability threshold in thousandths (T-029).
+    pub vad_threshold_milli: u16,
+    /// Contiguous speech required to confirm speech start in ms (T-029).
+    pub vad_min_speech_ms: u64,
+    /// Trailing silence before end-of-speech endpoint in ms (T-029).
+    pub vad_endpoint_silence_ms: u64,
+    /// Optional path to a Silero VAD ONNX model overriding the embedded asset.
+    pub vad_model_path: Option<String>,
 }
 
 impl Config {
@@ -70,6 +85,10 @@ impl Config {
             greeting: DEFAULT_GREETING.to_owned(),
             filler: DEFAULT_FILLER.to_owned(),
             sentence_max_chars: DEFAULT_SENTENCE_MAX_CHARS,
+            vad_threshold_milli: DEFAULT_VAD_THRESHOLD_MILLI,
+            vad_min_speech_ms: DEFAULT_VAD_MIN_SPEECH_MS,
+            vad_endpoint_silence_ms: DEFAULT_VAD_ENDPOINT_SILENCE_MS,
+            vad_model_path: None,
         }
     }
 
@@ -90,6 +109,18 @@ impl Config {
         if let Some(v) = overlay.sentence_max_chars {
             self.sentence_max_chars = v;
         }
+        if let Some(v) = overlay.vad_threshold_milli {
+            self.vad_threshold_milli = v;
+        }
+        if let Some(v) = overlay.vad_min_speech_ms {
+            self.vad_min_speech_ms = v;
+        }
+        if let Some(v) = overlay.vad_endpoint_silence_ms {
+            self.vad_endpoint_silence_ms = v;
+        }
+        if let Some(v) = &overlay.vad_model_path {
+            self.vad_model_path = Some(v.clone());
+        }
     }
 }
 
@@ -108,6 +139,14 @@ pub struct Overlay {
     pub filler: Option<String>,
     /// Overrides [`Config::sentence_max_chars`].
     pub sentence_max_chars: Option<usize>,
+    /// Overrides [`Config::vad_threshold_milli`].
+    pub vad_threshold_milli: Option<u16>,
+    /// Overrides [`Config::vad_min_speech_ms`].
+    pub vad_min_speech_ms: Option<u64>,
+    /// Overrides [`Config::vad_endpoint_silence_ms`].
+    pub vad_endpoint_silence_ms: Option<u64>,
+    /// Overrides [`Config::vad_model_path`].
+    pub vad_model_path: Option<String>,
 }
 
 impl Overlay {
@@ -233,6 +272,7 @@ mod tests {
             greeting: greeting.map(str::to_owned),
             filler: None,
             sentence_max_chars: None,
+            ..Overlay::default()
         }
     }
 
@@ -242,6 +282,10 @@ mod tests {
         assert_eq!(c.max_call_duration_secs, 300);
         assert_eq!(c.silence_prompt_secs, 5);
         assert_eq!(c.sentence_max_chars, DEFAULT_SENTENCE_MAX_CHARS);
+        assert_eq!(c.vad_threshold_milli, 500);
+        assert_eq!(c.vad_min_speech_ms, 64);
+        assert_eq!(c.vad_endpoint_silence_ms, 224);
+        assert_eq!(c.vad_model_path, None);
         assert!(c.greeting.contains("AI assistant"));
     }
 
@@ -267,6 +311,24 @@ mod tests {
     #[test]
     fn empty_overlay_changes_nothing() {
         assert_eq!(resolve(&[Overlay::default()]), Config::code_defaults());
+    }
+
+    #[test]
+    fn vad_overlay_applies() {
+        let resolved = resolve(&[Overlay {
+            vad_threshold_milli: Some(600),
+            vad_min_speech_ms: Some(96),
+            vad_endpoint_silence_ms: Some(192),
+            vad_model_path: Some("/models/silero_vad.onnx".to_owned()),
+            ..Overlay::default()
+        }]);
+        assert_eq!(resolved.vad_threshold_milli, 600);
+        assert_eq!(resolved.vad_min_speech_ms, 96);
+        assert_eq!(resolved.vad_endpoint_silence_ms, 192);
+        assert_eq!(
+            resolved.vad_model_path.as_deref(),
+            Some("/models/silero_vad.onnx")
+        );
     }
 
     #[test]

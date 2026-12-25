@@ -10,6 +10,7 @@ repos:
         args: [--fix=lf]
       - id: check-added-large-files
         args: [--maxkb=512]        # fixtures stay out of git by policy
+        exclude: ^crates/gateway/assets/silero_vad\.onnx$  # T-029: MIT Silero model, embedded by design
       - id: check-yaml
       - id: check-toml
 

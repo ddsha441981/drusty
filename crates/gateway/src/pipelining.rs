@@ -20,7 +20,7 @@ use std::sync::Arc;
 use futures_util::StreamExt;
 use ports::tts::{AudioChunk, Error as TtsError, Request, Tts, VoiceParams};
 use ports::{BrainError, TokenStream};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::config::DEFAULT_SENTENCE_MAX_CHARS;
@@ -322,6 +322,9 @@ pub enum PipelineError {
     /// The audio consumer was dropped before synthesis finished (barge-in).
     #[error("audio receiver dropped")]
     AudioClosed,
+    /// Caller barge-in cancelled the turn (T-029) before synthesis finished.
+    #[error("turn barged in by caller speech")]
+    BargedIn,
     /// A pipeline task failed unexpectedly.
     #[error("pipeline task failed")]
     TaskFailed,
@@ -345,15 +348,43 @@ struct WorkerSummary {
     samples: usize,
 }
 
+/// Counters for flushing queued TTS chunks on barge-in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AudioFlush {
+    /// Queued PCM chunks dropped.
+    pub chunks: usize,
+    /// PCM samples dropped.
+    pub samples: usize,
+}
+
 /// A running pipelined turn: audio chunks stream out while the LLM keeps
 /// producing tokens.
 pub struct RunningTurn {
     /// Synthesized PCM chunks in sentence order; closes when the turn ends.
     pub audio: mpsc::Receiver<AudioChunk>,
+    cancel: watch::Sender<bool>,
     completion: JoinHandle<Result<TurnSummary, PipelineError>>,
 }
 
 impl RunningTurn {
+    /// Cancels the turn immediately on barge-in (T-029): signals the LLM
+    /// reader and TTS worker to stop, closes the audio producer, and makes
+    /// [`Self::finish`] return [`PipelineError::BargedIn`].
+    pub fn barge_in(&self) {
+        let _ = self.cancel.send_replace(true);
+    }
+
+    /// Drops every TTS chunk already queued in [`Self::audio`] without
+    /// blocking (barge-in queue flush).
+    pub fn flush_audio(&mut self) -> AudioFlush {
+        let mut flush = AudioFlush::default();
+        while let Ok(chunk) = self.audio.try_recv() {
+            flush.chunks += 1;
+            flush.samples += chunk.samples().len();
+        }
+        flush
+    }
+
     /// Waits for the LLM and TTS worker to finish and returns the turn summary
     /// or the first typed error. Drain [`Self::audio`] concurrently so the
     /// bounded audio queue never stalls the worker.
@@ -380,12 +411,32 @@ pub fn start_turn(
     params.validate()?;
     let (sentence_tx, sentence_rx) = mpsc::channel(SENTENCE_QUEUE_CAPACITY);
     let (audio_tx, audio_rx) = mpsc::channel(AUDIO_QUEUE_CAPACITY);
-    let worker = tokio::spawn(tts_worker(sentence_rx, tts, params, audio_tx));
-    let completion = tokio::spawn(run_llm(tokens, splitter, sentence_tx, worker));
+    let (cancel_tx, cancel_rx) = watch::channel(false);
+    let worker = tokio::spawn(tts_worker(
+        sentence_rx,
+        tts,
+        params,
+        audio_tx,
+        cancel_rx.clone(),
+    ));
+    let completion = tokio::spawn(run_llm(tokens, splitter, sentence_tx, worker, cancel_rx));
     Ok(RunningTurn {
         audio: audio_rx,
+        cancel: cancel_tx,
         completion,
     })
+}
+
+/// Resolves once barge-in is signalled (or the turn handle was dropped).
+async fn cancel_requested(cancel: &mut watch::Receiver<bool>) {
+    loop {
+        if *cancel.borrow_and_update() {
+            return;
+        }
+        if cancel.changed().await.is_err() {
+            return;
+        }
+    }
 }
 
 async fn tts_worker(
@@ -393,26 +444,51 @@ async fn tts_worker(
     tts: Arc<dyn Tts>,
     params: VoiceParams,
     audio_tx: mpsc::Sender<AudioChunk>,
+    mut cancel: watch::Receiver<bool>,
 ) -> Result<WorkerSummary, PipelineError> {
     let mut summary = WorkerSummary {
         chunks: 0,
         samples: 0,
     };
-    while let Some(text) = sentences.recv().await {
-        let mut stream = tts
-            .stream(&Request {
-                text: &text,
-                params: &params,
-            })
-            .await?;
-        while let Some(item) = stream.next().await {
+    loop {
+        let next_sentence = tokio::select! {
+            biased;
+            _ = cancel_requested(&mut cancel) => return Err(PipelineError::BargedIn),
+            next = sentences.recv() => next,
+        };
+        let Some(text) = next_sentence else {
+            break;
+        };
+        let request = Request {
+            text: &text,
+            params: &params,
+        };
+        let started = tokio::select! {
+            biased;
+            _ = cancel_requested(&mut cancel) => return Err(PipelineError::BargedIn),
+            started = tts.stream(&request) => started,
+        };
+        let mut stream = started?;
+        loop {
+            let item = tokio::select! {
+                biased;
+                _ = cancel_requested(&mut cancel) => return Err(PipelineError::BargedIn),
+                item = stream.next() => item,
+            };
+            let Some(item) = item else {
+                break;
+            };
             let chunk = item?;
             summary.chunks += 1;
             summary.samples += chunk.samples().len();
-            audio_tx
-                .send(chunk)
-                .await
-                .map_err(|_| PipelineError::AudioClosed)?;
+            let sent = tokio::select! {
+                biased;
+                _ = cancel_requested(&mut cancel) => return Err(PipelineError::BargedIn),
+                sent = audio_tx.send(chunk) => sent,
+            };
+            if sent.is_err() {
+                return Err(PipelineError::AudioClosed);
+            }
         }
     }
     Ok(summary)
@@ -423,20 +499,41 @@ async fn run_llm(
     mut splitter: SentenceSplitter,
     sentences_tx: mpsc::Sender<String>,
     worker: JoinHandle<Result<WorkerSummary, PipelineError>>,
+    mut cancel: watch::Receiver<bool>,
 ) -> Result<TurnSummary, PipelineError> {
     let mut llm_chunks = 0usize;
     let mut sentences = 0usize;
     let mut llm_error: Option<BrainError> = None;
+    let mut barged = false;
 
     'read: loop {
-        match tokens.next().await {
+        let next = tokio::select! {
+            biased;
+            _ = cancel_requested(&mut cancel) => {
+                barged = true;
+                break;
+            }
+            next = tokens.next() => next,
+        };
+        match next {
             Some(Ok(chunk)) => {
                 llm_chunks += 1;
                 for sentence in splitter.push(&chunk.text) {
-                    if sentences_tx.send(sentence).await.is_err() {
+                    let sent = tokio::select! {
+                        biased;
+                        _ = cancel_requested(&mut cancel) => {
+                            barged = true;
+                            break;
+                        }
+                        sent = sentences_tx.send(sentence) => sent,
+                    };
+                    if sent.is_err() {
                         break 'read;
                     }
                     sentences += 1;
+                }
+                if barged {
+                    break;
                 }
             }
             Some(Err(error)) => {
@@ -446,7 +543,15 @@ async fn run_llm(
             }
             None => {
                 if let Some(tail) = splitter.flush() {
-                    if sentences_tx.send(tail).await.is_ok() {
+                    let sent = tokio::select! {
+                        biased;
+                        _ = cancel_requested(&mut cancel) => {
+                            barged = true;
+                            break;
+                        }
+                        sent = sentences_tx.send(tail) => sent,
+                    };
+                    if sent.is_ok() && !barged {
                         sentences += 1;
                     }
                 }
@@ -457,6 +562,9 @@ async fn run_llm(
     drop(sentences_tx);
 
     let worker_result = worker.await.map_err(|_| PipelineError::TaskFailed)?;
+    if barged {
+        return Err(PipelineError::BargedIn);
+    }
     if let Some(error) = llm_error {
         return Err(PipelineError::Llm(error));
     }
@@ -880,6 +988,82 @@ mod tests {
             texts.push(text);
         }
         assert_eq!(texts, vec!["Hello.".to_owned()]);
+    }
+
+    struct StallingTts;
+
+    #[async_trait]
+    impl Tts for StallingTts {
+        async fn stream(&self, _req: &Request<'_>) -> Result<AudioStream, ports::tts::Error> {
+            let items: Vec<Result<AudioChunk, ports::tts::Error>> = (0..3)
+                .map(|idx| {
+                    Ok(AudioChunk::new(
+                        vec![i16::try_from(idx).unwrap_or(0); 160],
+                        TELEPHONY_SAMPLE_RATE_HZ,
+                    ))
+                })
+                .collect();
+            let pending = stream::pending::<Result<AudioChunk, ports::tts::Error>>();
+            Ok(Box::pin(stream::iter(items).chain(pending)))
+        }
+    }
+
+    #[tokio::test]
+    async fn barge_in_cancels_turn_and_flushes_queued_tts_chunks_under_150ms() {
+        let tts: Arc<dyn Tts> = Arc::new(StallingTts);
+        let started = start_turn(
+            tokens_stream(&["Hello."]),
+            SentenceSplitter::new(),
+            tts,
+            hinglish_params(),
+        );
+        assert!(started.is_ok(), "start_turn failed: {:?}", started.err());
+        let mut turn = match started {
+            Ok(turn) => turn,
+            Err(_) => return,
+        };
+        let first = tokio::time::timeout(Duration::from_secs(1), turn.audio.recv()).await;
+        assert!(matches!(first, Ok(Some(_))));
+        tokio::time::sleep(Duration::from_millis(5)).await;
+
+        let barge_at = std::time::Instant::now();
+        turn.barge_in();
+        let flush = turn.flush_audio();
+        let flush_ms = barge_at.elapsed();
+        let finished = tokio::time::timeout(Duration::from_secs(1), turn.finish()).await;
+        let total_ms = barge_at.elapsed();
+        assert!(finished.is_ok(), "finish timed out after barge-in");
+        let Ok(result) = finished else {
+            return;
+        };
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "barge_in_flush_timing: flushed_chunks={} flushed_samples={} flush_ms={:.2} cancel_ms={:.2}",
+            flush.chunks,
+            flush.samples,
+            flush_ms.as_secs_f64() * 1000.0,
+            total_ms.as_secs_f64() * 1000.0
+        );
+
+        assert_eq!(
+            flush,
+            AudioFlush {
+                chunks: 2,
+                samples: 320
+            }
+        );
+        assert!(
+            flush_ms < Duration::from_millis(150),
+            "queue flush took {flush_ms:?}"
+        );
+        assert!(
+            total_ms < Duration::from_millis(150),
+            "turn cancellation took {total_ms:?}"
+        );
+        assert!(
+            matches!(result, Err(PipelineError::BargedIn)),
+            "expected BargedIn, got {result:?}"
+        );
     }
 
     #[tokio::test]

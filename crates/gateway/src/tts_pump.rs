@@ -40,6 +40,34 @@ pub struct PumpSummary {
     pub samples: usize,
 }
 
+/// Counters for one barge-in queue flush.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FlushSummary {
+    /// Queued [`Outbound::Audio`] frames dropped.
+    pub frames: usize,
+    /// PCM samples dropped with those frames.
+    pub samples: usize,
+}
+
+/// Drains all queued outbound messages immediately on barge-in (T-029): drops
+/// every [`Outbound::Audio`] frame sitting in the bounded media queue so the
+/// caller hears silence at the next playout tick. Synchronous and non-blocking
+/// (< 1 ms); the channel stays usable for the next turn.
+pub fn flush_outbound(outbound: &mut mpsc::Receiver<Outbound>) -> FlushSummary {
+    let mut summary = FlushSummary::default();
+    loop {
+        match outbound.try_recv() {
+            Ok(Outbound::Audio(pcm)) => {
+                summary.frames += 1;
+                summary.samples += pcm.len();
+            }
+            Ok(Outbound::Mark(_)) => {}
+            Err(_) => break,
+        }
+    }
+    summary
+}
+
 /// Consumes `stream` and forwards PCM samples as 20 ms [`Outbound::Audio`]
 /// frames as soon as enough samples arrive; returns when the stream finishes.
 pub async fn pump_chunks(
@@ -138,6 +166,34 @@ mod tests {
         )
         .await;
         assert_eq!(wrong_rate, Err(PumpError::UnsupportedSampleRate(22_050)));
+    }
+
+    #[tokio::test]
+    async fn flush_outbound_drains_queue_and_keeps_channel_usable() {
+        let (tx, mut rx) = mpsc::channel(8);
+        for _ in 0..3 {
+            assert!(tx
+                .send(Outbound::Audio(vec![7i16; TELEPHONY_FRAME_SAMPLES]))
+                .await
+                .is_ok());
+        }
+        assert!(tx.send(Outbound::Mark("done".to_owned())).await.is_ok());
+        let flushed = flush_outbound(&mut rx);
+        assert_eq!(
+            flushed,
+            FlushSummary {
+                frames: 3,
+                samples: 3 * TELEPHONY_FRAME_SAMPLES
+            }
+        );
+        assert!(matches!(
+            rx.try_recv(),
+            Err(mpsc::error::TryRecvError::Empty)
+        ));
+        assert!(tx.send(Outbound::Audio(vec![1i16; 4])).await.is_ok());
+        assert_eq!(rx.recv().await, Some(Outbound::Audio(vec![1i16; 4])));
+        drop(tx);
+        assert_eq!(flush_outbound(&mut rx), FlushSummary::default());
     }
 
     #[tokio::test]
