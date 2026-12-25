@@ -144,23 +144,30 @@ jobs:
 
   nightly:
     name: G-nightly latency harness + coverage
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Free disk space for Rust build artifacts
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          df -h /
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
       - name: System deps for LiveKit WebRTC (glib headers)
         run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev
-      # Harness/coverage steps stay skipped until T-032 lands the latency-harness binary.
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
       - name: Latency harness
-        if: hashFiles('crates/**/src/bin/latency-harness.rs') != ''
         run: cargo run --bin latency-harness -- --suite fixtures --report out.md
       - name: Coverage
-        if: hashFiles('crates/**/src/bin/latency-harness.rs') != ''
         run: cargo llvm-cov --workspace --html
       - name: Upload reports
-        if: hashFiles('crates/**/src/bin/latency-harness.rs') != ''
         uses: actions/upload-artifact@v4
         with:
           name: nightly-reports
