@@ -11,6 +11,7 @@ pub mod media;
 pub mod mulaw;
 pub mod pipelining;
 pub mod room_bridge;
+pub mod silence;
 pub mod swap;
 pub mod telemetry;
 #[cfg(test)]

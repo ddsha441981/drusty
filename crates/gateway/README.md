@@ -10,6 +10,12 @@ Call gateway: TwiML webhook, Media Streams WebSocket and session orchestration.
   (v1 wires code defaults + mode defaults; the `Overlay` type serves all layers).
 - `Store::reload(layers)` re-resolves and broadcasts a new snapshot; subscribers
   read via `subscribe()` / `next_change()`.
+- Voice copy (T-031): `silence_prompt_secs` (default 5, `0` disables),
+  `silence_prompt`, `fillers` (Hinglish filler bank), and per-mode
+  `[mode_copy.<mode>]` overrides (`silence_prompt_secs`, `silence_prompt`,
+  `fillers`); `Config::copy_for(mode)` resolves base + override with
+  blank/empty fallback to defaults (ADR-008/009). Legacy `filler = "..."` is
+  still accepted as a one-phrase bank; `fillers` wins in the same layer.
 - Secrets (`MASTER_KEY`, `DATABASE_URL`, `ADMIN_PASSWORD`) come from env only
   (`Secrets::from_env`); config overlays reject unknown keys.
 - Admin-api override path (later): validate payload → `Overlay` → persist
@@ -109,9 +115,10 @@ swaps (ADR-010):
 - Stream error (`StreamDropped`, …) is urgent: the buffered partial sentence is
   discarded (never spoken/committed), `Event::Dropped` is emitted, and the
   engine swaps immediately.
-- Every swap queues `Event::Filler` (gateway `Config::filler`, default
-  `ek second…`) to the TTS queue before new-provider text, then opens the
-  replacement through `ProviderSource::open(Replay { history, instruction })`
+- Every swap queues `Event::Filler` (next phrase from the `FillerBank`, T-031;
+  legacy `Config::filler` maps to a one-phrase bank, default `ek second…`) to
+  the TTS queue before new-provider text, then opens the replacement through
+  `ProviderSource::open(Replay { history, instruction })`
   — history mapped Caller→User / Agent→Assistant after a leading System
   `DEFAULT_CONTINUE_INSTRUCTION` ("do not repeat … continue naturally").
 - Swap budget: `Engine::with_max_swaps` (default 2); exhausted returns
@@ -124,6 +131,32 @@ swaps (ADR-010):
   filler, swap, coherent continuation (replay contains history + instruction
   and never the discarded partial), two-drop budget with merged history, and
   budget exhaustion.
+
+## Silence handler + filler bank (T-031)
+
+`src/silence.rs` — deterministic caller-silence detection and filler phrases:
+
+- `silence::Detector` is frame-driven (`observe(frame, caller_speech)`):
+  accumulates silence while the agent listens and emits
+  `Event::Prompt(text)` once per silence episode at `silence_prompt_secs`
+  (default 5 s; `0` disables). Caller speech resets and re-arms the next
+  episode; `on_agent_speech()` resets pending silence without re-arming an
+  already-emitted prompt (prompt playback cannot trigger a second prompt);
+  `reset()` clears everything. `Detector::from_copy(&CopyDeck)` uses resolved
+  mode copy.
+- `silence::FillerBank` rotates non-empty filler phrases (`next_phrase()`);
+  blank/empty config falls back to `DEFAULT_FILLERS`, so the bank is never
+  empty. `swap::Engine::new` accepts a phrase, `String`, `Vec<String>` or a
+  `FillerBank`, and queues the next bank phrase on every swap/gap.
+- Default copy (config-driven; ADR-008 no fabricated claims, ADR-009 consent
+  disclosure stays in the greeting): silence prompt
+  `Hello, aap sun pa rahe hain? Aap aaram se boliye, main yahin hoon.`;
+  filler bank `ek second…`, `ji, ek second…`, `haan ji, ek pal…`,
+  `bas ek pal…`. Per-mode override via `[mode_copy.<mode>]` config overlay.
+- Tests: unit tests for once-only prompt at threshold, speech re-arm, agent
+  speech state, disabled threshold, mode copy, filler rotation/fallback,
+  swap rotation; `tests/silence_fixture.rs` replays a deterministic 20 s
+  silence fixture and prints the behavior log (`--nocapture`).
 
 ## Inbound caller tokenization (T-034)
 
