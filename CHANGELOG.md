@@ -1,4 +1,4 @@
-## Unreleased ([d5baa11..175a5c3](https://github.com/ddsha441981/drusty/compare/d5baa11..175a5c3))
+## Unreleased ([d5baa11..5166ebd](https://github.com/ddsha441981/drusty/compare/d5baa11..5166ebd))
 #### Bug Fixes
 - **(app)** pin lint old-target-api check for AGP 8.7 toolchain [T-067] - ([a00306f](https://github.com/ddsha441981/drusty/commit/a00306fcba15530623e46d9da591eafbe50f703c)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(ci)** install glib dev headers for livekit webrtc build [T-088] - ([20409e7](https://github.com/ddsha441981/drusty/commit/20409e7dcecb4e439ec6491468cbce0bfa5c588e)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -64,12 +64,14 @@
 - **(router)** mark T-018 done after QA pass [T-018] - ([1a91fae](https://github.com/ddsha441981/drusty/commit/1a91fae5640bab015e1bb1d091f02f6125869f8a)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** mark T-017 done after QA pass [T-017] - ([6709de1](https://github.com/ddsha441981/drusty/commit/6709de104dc33eb337b03f8fd3e48ae03603ca7b)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** mark T-016 done after QA pass [T-016] - ([24c59c0](https://github.com/ddsha441981/drusty/commit/24c59c0858605b37c45c1f144836859853841078)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(voice)** mark T-030 done after QA pass [T-030] - ([5166ebd](https://github.com/ddsha441981/drusty/commit/5166ebd40f075b1bf06619d091914a2678a4215a)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(voice)** mark T-028 done after QA pass [T-028] - ([175a5c3](https://github.com/ddsha441981/drusty/commit/175a5c37b439a724c5cd507f271f95b91f8fcc5d)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(voice)** mark T-025 done after QA pass [T-025] - ([83501d0](https://github.com/ddsha441981/drusty/commit/83501d0fa8ac0a56182972c64635fa7840207785)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** mark T-001 done after QA pass [T-001] - ([98a9605](https://github.com/ddsha441981/drusty/commit/98a960557e25d831e151ca6b5a8016f77c2d0c94)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** add core purity grep gate script [T-001] - ([6c6639b](https://github.com/ddsha441981/drusty/commit/6c6639bbe82f394c7499e902ee05914aaf785a46)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** scaffold cargo workspace with crate skeletons [T-001] - ([f036f5e](https://github.com/ddsha441981/drusty/commit/f036f5efe5ad2fbb0d7868900f8b350e11b12263)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Documentation
+- **(changelog)** regenerate from conventional commits [T-028] - ([0d08e08](https://github.com/ddsha441981/drusty/commit/0d08e08384c6e8161e240491cc11378759dbdce3)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-025] - ([b4d00d0](https://github.com/ddsha441981/drusty/commit/b4d00d02dddfbc11a7fcf731cb7620fb924c7fd0)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-090] - ([e2f2032](https://github.com/ddsha441981/drusty/commit/e2f203211aade19100dddaa0d2e257158f6efe84)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-089] - ([2ffe7d1](https://github.com/ddsha441981/drusty/commit/2ffe7d1e56187708748b855fdf8dab40dc14bcde)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -138,6 +140,7 @@
 - **(app)** contacts labeling with alias-based server sync [T-072] - ([4448ca7](https://github.com/ddsha441981/drusty/commit/4448ca74639e8a8636cf0c8e18a5b675d1d91ffd)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(app)** kotlin scaffold with tailscale login and ci hooks [T-067] - ([cf8b129](https://github.com/ddsha441981/drusty/commit/cf8b1296e1fe4f5f720bcfe324d006103f242815)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(domain-core)** total call-session state machine with events [T-013] - ([9a1d2df](https://github.com/ddsha441981/drusty/commit/9a1d2dfc9e89b35465dbb90b6e4b995176412803)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(gateway)** llm token to sentence to tts pipelining [T-030] - ([2ee3d4b](https://github.com/ddsha441981/drusty/commit/2ee3d4b5ee7ffefaba70674d93b38cc357dee12c)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** livekit participant minute metering into usage_log [T-090] - ([f4faa4c](https://github.com/ddsha441981/drusty/commit/f4faa4c79cc4a677d86873b38e8becc23819cab4)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** exotel agentstream bridge into livekit room [T-089] - ([fbe1ea3](https://github.com/ddsha441981/drusty/commit/fbe1ea3e6553db832a6d1ff440d7e319a363b47d)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(gateway)** consent disclosure line and timestamped consent note [T-038] - ([b55337f](https://github.com/ddsha441981/drusty/commit/b55337fca182d69b71dd12bd3c9287f33d3bb6b9)) - [@ddsha441981](https://github.com/ddsha441981)
