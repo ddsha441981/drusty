@@ -37,6 +37,7 @@ crates/
   router/        # provider pool, strategies, circuit breaker, metering, degradation ladder
   pii-guard/     # vault (AES-GCM), alias tokens, scrubber
   policy/        # mode registry, call-flow control, decision engine
+  brain/         # adversarial injection corpus + G9 prompt-guard gate (T-075)
   memory/        # transcripts, summaries, caller history (sqlx, tenant-scoped)
   gateway/       # axum: webhooks, media streams WS, session orchestration
   admin-api/     # REST + WS for panel
