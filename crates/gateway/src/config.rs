@@ -16,6 +16,7 @@
 //! 3. It rebuilds the layer list and calls [`Store::reload`], which resolves
 //!    and broadcasts a new snapshot to every subscriber via `tokio::watch`.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -26,11 +27,23 @@ use tokio::sync::watch;
 pub const DEFAULT_MAX_CALL_DURATION_SECS: u64 = 300;
 /// Seconds of caller silence before the silence prompt fires.
 pub const DEFAULT_SILENCE_PROMPT_SECS: u64 = 5;
+/// Gentle Hinglish prompt after caller silence (T-031). No fabricated claims
+/// (ADR-008); AI-recording disclosure stays in the greeting (ADR-009).
+pub const DEFAULT_SILENCE_PROMPT: &str =
+    "Hello, aap sun pa rahe hain? Aap aaram se boliye, main yahin hoon.";
 /// Default greeting, including the consent line (ADR-009).
 pub const DEFAULT_GREETING: &str =
     "Namaste, ye call ek AI assistant dwara record ki ja rahi hai. Main kaise madad kar sakta hoon?";
-/// Default filler phrase used to mask provider swaps (L-05).
-pub const DEFAULT_FILLER: &str = "ek second…";
+/// Default Hinglish filler phrase bank used to mask provider swaps/gaps
+/// (T-023, T-031), rotated in this order.
+pub const DEFAULT_FILLERS: [&str; 4] = [
+    "ek second…",
+    "ji, ek second…",
+    "haan ji, ek pal…",
+    "bas ek pal…",
+];
+/// Legacy single-filler default (first phrase of [`DEFAULT_FILLERS`]).
+pub const DEFAULT_FILLER: &str = DEFAULT_FILLERS[0];
 /// Maximum characters buffered without sentence punctuation before the
 /// splitter forces a split at a natural boundary (T-030 length heuristic).
 pub const DEFAULT_SENTENCE_MAX_CHARS: usize = 180;
@@ -53,6 +66,30 @@ pub enum Error {
     Parse(#[from] toml::de::Error),
 }
 
+/// Resolved voice copy for one mode (T-031): silence prompt timing/text and
+/// the filler phrase bank. Always has a non-empty prompt and filler bank.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopyDeck {
+    /// Seconds of caller silence before the prompt fires; `0` disables it.
+    pub silence_prompt_secs: u64,
+    /// Gentle prompt spoken once per silence episode.
+    pub silence_prompt: String,
+    /// Non-empty filler phrases rotated across swaps/gaps.
+    pub fillers: Vec<String>,
+}
+
+/// Per-mode copy overrides (T-031); unset fields inherit the base config.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModeCopy {
+    /// Overrides [`Config::silence_prompt_secs`] for this mode.
+    pub silence_prompt_secs: Option<u64>,
+    /// Overrides [`Config::silence_prompt`] for this mode.
+    pub silence_prompt: Option<String>,
+    /// Overrides [`Config::fillers`] for this mode.
+    pub fillers: Option<Vec<String>>,
+}
+
 /// Fully resolved gateway configuration (code defaults + applied layers).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -60,10 +97,14 @@ pub struct Config {
     pub max_call_duration_secs: u64,
     /// Silence duration before the agent prompts the caller.
     pub silence_prompt_secs: u64,
+    /// Gentle prompt spoken after caller silence (T-031).
+    pub silence_prompt: String,
     /// Greeting text; must carry the consent line (ADR-009).
     pub greeting: String,
-    /// Filler phrase spoken while a provider swap is in flight.
-    pub filler: String,
+    /// Filler phrase bank spoken while a provider swap/gap is in flight.
+    pub fillers: Vec<String>,
+    /// Per-mode copy overrides keyed by mode name (T-031).
+    pub mode_copy: BTreeMap<String, ModeCopy>,
     /// Sentence splitter length-heuristic limit in characters (T-030).
     pub sentence_max_chars: usize,
     /// Silero VAD speech probability threshold in thousandths (T-029).
@@ -82,8 +123,10 @@ impl Config {
         Self {
             max_call_duration_secs: DEFAULT_MAX_CALL_DURATION_SECS,
             silence_prompt_secs: DEFAULT_SILENCE_PROMPT_SECS,
+            silence_prompt: DEFAULT_SILENCE_PROMPT.to_owned(),
             greeting: DEFAULT_GREETING.to_owned(),
-            filler: DEFAULT_FILLER.to_owned(),
+            fillers: default_fillers(),
+            mode_copy: BTreeMap::new(),
             sentence_max_chars: DEFAULT_SENTENCE_MAX_CHARS,
             vad_threshold_milli: DEFAULT_VAD_THRESHOLD_MILLI,
             vad_min_speech_ms: DEFAULT_VAD_MIN_SPEECH_MS,
@@ -100,11 +143,17 @@ impl Config {
         if let Some(v) = overlay.silence_prompt_secs {
             self.silence_prompt_secs = v;
         }
+        if let Some(v) = &overlay.silence_prompt {
+            self.silence_prompt = v.clone();
+        }
         if let Some(v) = &overlay.greeting {
             self.greeting = v.clone();
         }
         if let Some(v) = &overlay.filler {
-            self.filler = v.clone();
+            self.fillers = vec![v.clone()];
+        }
+        if let Some(v) = &overlay.fillers {
+            self.fillers = v.clone();
         }
         if let Some(v) = overlay.sentence_max_chars {
             self.sentence_max_chars = v;
@@ -121,7 +170,74 @@ impl Config {
         if let Some(v) = &overlay.vad_model_path {
             self.vad_model_path = Some(v.clone());
         }
+        for (mode, overlay) in &overlay.mode_copy {
+            let entry = self.mode_copy.entry(mode.clone()).or_default();
+            if let Some(v) = overlay.silence_prompt_secs {
+                entry.silence_prompt_secs = Some(v);
+            }
+            if let Some(v) = &overlay.silence_prompt {
+                entry.silence_prompt = Some(v.clone());
+            }
+            if let Some(v) = &overlay.fillers {
+                entry.fillers = Some(v.clone());
+            }
+        }
     }
+
+    /// Resolves the voice copy for `mode`: base config plus optional
+    /// [`Config::mode_copy`] override. Blank copy and empty banks fall back to
+    /// the base/default copy so callers never get dead air (T-031).
+    pub fn copy_for(&self, mode: Option<&str>) -> CopyDeck {
+        let base_fillers = clean_fillers(&self.fillers);
+        let base_prompt = self.silence_prompt.trim();
+        let mut copy = CopyDeck {
+            silence_prompt_secs: self.silence_prompt_secs,
+            silence_prompt: if base_prompt.is_empty() {
+                DEFAULT_SILENCE_PROMPT.to_owned()
+            } else {
+                base_prompt.to_owned()
+            },
+            fillers: if base_fillers.is_empty() {
+                default_fillers()
+            } else {
+                base_fillers
+            },
+        };
+        if let Some(overlay) = mode.and_then(|name| self.mode_copy.get(name)) {
+            if let Some(v) = overlay.silence_prompt_secs {
+                copy.silence_prompt_secs = v;
+            }
+            if let Some(v) = &overlay.silence_prompt {
+                let prompt = v.trim();
+                if !prompt.is_empty() {
+                    copy.silence_prompt = prompt.to_owned();
+                }
+            }
+            if let Some(v) = &overlay.fillers {
+                let cleaned = clean_fillers(v);
+                if !cleaned.is_empty() {
+                    copy.fillers = cleaned;
+                }
+            }
+        }
+        copy
+    }
+}
+
+fn clean_fillers(fillers: &[String]) -> Vec<String> {
+    fillers
+        .iter()
+        .map(|phrase| phrase.trim())
+        .filter(|phrase| !phrase.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn default_fillers() -> Vec<String> {
+    DEFAULT_FILLERS
+        .iter()
+        .map(|phrase| (*phrase).to_owned())
+        .collect()
 }
 
 /// A partial configuration layer. Unknown keys are rejected so secrets or
@@ -133,10 +249,18 @@ pub struct Overlay {
     pub max_call_duration_secs: Option<u64>,
     /// Overrides [`Config::silence_prompt_secs`].
     pub silence_prompt_secs: Option<u64>,
+    /// Overrides [`Config::silence_prompt`].
+    pub silence_prompt: Option<String>,
     /// Overrides [`Config::greeting`].
     pub greeting: Option<String>,
-    /// Overrides [`Config::filler`].
+    /// Legacy single filler (T-023); maps to a one-phrase bank unless
+    /// [`Overlay::fillers`] is also set in this layer (the bank wins).
     pub filler: Option<String>,
+    /// Overrides [`Config::fillers`].
+    pub fillers: Option<Vec<String>>,
+    /// Per-mode copy overrides merged over [`Config::mode_copy`].
+    #[serde(default)]
+    pub mode_copy: BTreeMap<String, ModeCopy>,
     /// Overrides [`Config::sentence_max_chars`].
     pub sentence_max_chars: Option<usize>,
     /// Overrides [`Config::vad_threshold_milli`].
@@ -270,8 +394,6 @@ mod tests {
             max_call_duration_secs: max_call,
             silence_prompt_secs: silence,
             greeting: greeting.map(str::to_owned),
-            filler: None,
-            sentence_max_chars: None,
             ..Overlay::default()
         }
     }
@@ -281,6 +403,10 @@ mod tests {
         let c = Config::code_defaults();
         assert_eq!(c.max_call_duration_secs, 300);
         assert_eq!(c.silence_prompt_secs, 5);
+        assert_eq!(c.silence_prompt, DEFAULT_SILENCE_PROMPT);
+        assert_eq!(c.fillers, default_fillers());
+        assert_eq!(c.fillers, DEFAULT_FILLERS);
+        assert!(c.mode_copy.is_empty());
         assert_eq!(c.sentence_max_chars, DEFAULT_SENTENCE_MAX_CHARS);
         assert_eq!(c.vad_threshold_milli, 500);
         assert_eq!(c.vad_min_speech_ms, 64);
@@ -305,7 +431,7 @@ mod tests {
         assert_eq!(resolved.max_call_duration_secs, 240);
         assert_eq!(resolved.silence_prompt_secs, 3);
         assert_eq!(resolved.greeting, "tenant greeting");
-        assert_eq!(resolved.filler, DEFAULT_FILLER);
+        assert_eq!(resolved.fillers, default_fillers());
     }
 
     #[test]
@@ -355,6 +481,117 @@ mod tests {
             assert_eq!(o.max_call_duration_secs, None);
             assert_eq!(o.sentence_max_chars, None);
         }
+    }
+
+    #[test]
+    fn filler_bank_overlay_and_legacy_filler_alias() {
+        let bank = resolve(&[Overlay {
+            fillers: Some(vec!["one".to_owned(), "two".to_owned()]),
+            ..Overlay::default()
+        }]);
+        assert_eq!(bank.fillers, vec!["one", "two"]);
+
+        let legacy = resolve(&[Overlay {
+            filler: Some("ek pal".to_owned()),
+            ..Overlay::default()
+        }]);
+        assert_eq!(legacy.fillers, vec!["ek pal"]);
+
+        let both = resolve(&[Overlay {
+            filler: Some("legacy".to_owned()),
+            fillers: Some(vec!["bank".to_owned()]),
+            ..Overlay::default()
+        }]);
+        assert_eq!(both.fillers, vec!["bank"]);
+    }
+
+    #[test]
+    fn mode_copy_overrides_copy_and_inherits_base() {
+        let parsed = Overlay::from_toml(
+            r#"
+silence_prompt_secs = 4
+silence_prompt = "base prompt"
+fillers = ["base one", "base two"]
+
+[mode_copy.interview]
+silence_prompt_secs = 7
+silence_prompt = "interview prompt"
+fillers = ["interview filler"]
+"#,
+        );
+        assert!(parsed.is_ok());
+        let Ok(overlay) = parsed else {
+            return;
+        };
+        let resolved = resolve(&[overlay]);
+        let base = resolved.copy_for(None);
+        assert_eq!(base.silence_prompt_secs, 4);
+        assert_eq!(base.silence_prompt, "base prompt");
+        assert_eq!(base.fillers, vec!["base one", "base two"]);
+
+        let interview = resolved.copy_for(Some("interview"));
+        assert_eq!(interview.silence_prompt_secs, 7);
+        assert_eq!(interview.silence_prompt, "interview prompt");
+        assert_eq!(interview.fillers, vec!["interview filler"]);
+
+        let normal = resolved.copy_for(Some("normal"));
+        assert_eq!(normal, base);
+    }
+
+    #[test]
+    fn mode_copy_layers_merge_fields_per_mode() {
+        let mode_defaults = Overlay {
+            mode_copy: BTreeMap::from([(
+                "normal".to_owned(),
+                ModeCopy {
+                    silence_prompt: Some("mode prompt".to_owned()),
+                    ..ModeCopy::default()
+                },
+            )]),
+            ..Overlay::default()
+        };
+        let tenant = Overlay {
+            mode_copy: BTreeMap::from([(
+                "normal".to_owned(),
+                ModeCopy {
+                    fillers: Some(vec!["tenant filler".to_owned()]),
+                    ..ModeCopy::default()
+                },
+            )]),
+            ..Overlay::default()
+        };
+        let resolved = resolve(&[mode_defaults, tenant]);
+        let copy = resolved.copy_for(Some("normal"));
+        assert_eq!(copy.silence_prompt, "mode prompt");
+        assert_eq!(copy.fillers, vec!["tenant filler"]);
+        assert_eq!(copy.silence_prompt_secs, 5);
+    }
+
+    #[test]
+    fn blank_copy_and_empty_banks_fall_back_to_defaults() {
+        let resolved = resolve(&[Overlay {
+            silence_prompt: Some("   ".to_owned()),
+            fillers: Some(vec!["  ".to_owned(), String::new()]),
+            mode_copy: BTreeMap::from([(
+                "normal".to_owned(),
+                ModeCopy {
+                    silence_prompt: Some(" ".to_owned()),
+                    fillers: Some(Vec::new()),
+                    ..ModeCopy::default()
+                },
+            )]),
+            ..Overlay::default()
+        }]);
+        let copy = resolved.copy_for(Some("normal"));
+        assert_eq!(copy.silence_prompt, DEFAULT_SILENCE_PROMPT);
+        assert_eq!(copy.fillers, default_fillers());
+        assert_eq!(copy.silence_prompt_secs, 5);
+    }
+
+    #[test]
+    fn mode_copy_rejects_unknown_keys() {
+        let err = Overlay::from_toml("[mode_copy.normal]\nfiller = \"typo\"\n");
+        assert!(matches!(err, Err(Error::Parse(_))));
     }
 
     #[test]

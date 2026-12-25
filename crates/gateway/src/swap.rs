@@ -5,8 +5,9 @@
 //! to the TTS queue the moment a sentence boundary is crossed and committed to
 //! history immediately. A proactive swap ([`Trigger`], e.g. mode switch T-044)
 //! is honored only at a sentence boundary; a dropped stream swaps urgently,
-//! discarding the unfinished sentence. Every swap queues the filler phrase
-//! (`Event::Filler`) before new-provider text and replays canonical history
+//! discarding the unfinished sentence. Every swap queues the next filler phrase
+//! from the configured bank (`Event::Filler`) before new-provider text and
+//! replays canonical history
 //! plus a continue instruction to the replacement via [`ProviderSource`].
 //!
 //! The engine knows nothing about providers — callers plug in any source that
@@ -19,6 +20,8 @@ use async_trait::async_trait;
 use futures_util::StreamExt;
 use ports::{BrainError, ChatMessage, Role, TokenStream};
 use tokio::sync::Notify;
+
+use crate::silence::FillerBank;
 
 /// Default continue instruction sent to the replacement provider.
 pub const DEFAULT_CONTINUE_INSTRUCTION: &str = "You are continuing an ongoing phone conversation. Do not repeat anything that was already said; continue naturally from the last assistant sentence.";
@@ -267,18 +270,18 @@ pub use crate::pipelining::{is_sentence_end, SentenceSplitter as SentenceBuffer}
 /// Provider-agnostic swap engine for one session.
 pub struct Engine {
     history: History,
-    filler: String,
+    fillers: FillerBank,
     instruction: String,
     max_swaps: u32,
 }
 
 impl Engine {
-    /// Creates an engine with the given filler phrase, default continue
-    /// instruction and a swap budget of 2.
-    pub fn new(filler: impl Into<String>) -> Self {
+    /// Creates an engine with the given filler phrase or [`FillerBank`],
+    /// default continue instruction and a swap budget of 2.
+    pub fn new(fillers: impl Into<FillerBank>) -> Self {
         Self {
             history: History::new(),
-            filler: filler.into(),
+            fillers: fillers.into(),
             instruction: DEFAULT_CONTINUE_INSTRUCTION.to_owned(),
             max_swaps: 2,
         }
@@ -344,7 +347,7 @@ impl Engine {
                     return Err(Error::Exhausted);
                 }
                 swaps = swaps.saturating_add(1);
-                events.push(Event::Filler(self.filler.clone()));
+                events.push(Event::Filler(self.fillers.next_phrase().to_owned()));
                 events.push(Event::Swap {
                     attempt: swaps,
                     reason: Reason::Requested,
@@ -395,7 +398,7 @@ impl Engine {
                     swaps = swaps.saturating_add(1);
                     trigger.clear();
                     pending_swap = false;
-                    events.push(Event::Filler(self.filler.clone()));
+                    events.push(Event::Filler(self.fillers.next_phrase().to_owned()));
                     events.push(Event::Swap {
                         attempt: swaps,
                         reason: Reason::Dropped,
@@ -445,6 +448,15 @@ mod tests {
             })
             .collect();
         Box::pin(futures_util::stream::iter(items))
+    }
+
+    fn drop_after(text: &'static str) -> TokenStream {
+        Box::pin(futures_util::stream::iter([
+            Ok(TokenChunk {
+                text: text.to_owned(),
+            }),
+            Err(BrainError::StreamDropped),
+        ]))
     }
 
     struct FakeSource {
@@ -600,6 +612,28 @@ mod tests {
                 Msg::agent("One sentence. Two sentence.")
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn filler_bank_rotates_across_swaps() {
+        let trigger = Trigger::new();
+        let first = drop_after("One.");
+        let second = drop_after("Two.");
+        let mut source = FakeSource {
+            streams: VecDeque::from(vec![first, second, tokens_stream(&["Three."])]),
+            replays: Vec::new(),
+        };
+        let mut engine = Engine::new(vec!["ek second…".to_owned(), "ji, ek second…".to_owned()]);
+        engine.push_caller("Hello?");
+
+        let result = engine.respond(&mut source, &trigger).await;
+        assert!(result.is_ok());
+        let Some(transcript) = result.ok() else {
+            return;
+        };
+        assert_eq!(transcript.fillers(), vec!["ek second…", "ji, ek second…"]);
+        assert_eq!(transcript.swaps, 2);
+        assert_eq!(transcript.reply, "One. Two. Three.");
     }
 
     #[tokio::test]
