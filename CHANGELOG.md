@@ -1,4 +1,4 @@
-## Unreleased ([d5baa11..5ce4830](https://github.com/ddsha441981/drusty/compare/d5baa11..5ce4830))
+## Unreleased ([d5baa11..1d7f8ac](https://github.com/ddsha441981/drusty/compare/d5baa11..1d7f8ac))
 #### Bug Fixes
 - **(app)** pin lint old-target-api check for AGP 8.7 toolchain [T-067] - ([a00306f](https://github.com/ddsha441981/drusty/commit/a00306fcba15530623e46d9da591eafbe50f703c)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(ci)** install glib dev headers for livekit webrtc build [T-088] - ([20409e7](https://github.com/ddsha441981/drusty/commit/20409e7dcecb4e439ec6491468cbce0bfa5c588e)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -18,6 +18,7 @@
 - **(app)** mark T-074 done after QA pass [T-074] - ([123fa08](https://github.com/ddsha441981/drusty/commit/123fa0895d6b927279fbe10e67206989bb04d11e)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(app)** mark T-072 done after QA pass [T-072] - ([0f6063b](https://github.com/ddsha441981/drusty/commit/0f6063bd390a283ffa1975e703d6378c38434940)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(app)** mark T-067 done after QA pass [T-067] - ([2bb3b55](https://github.com/ddsha441981/drusty/commit/2bb3b55181af7ac5d204080e81059024a1b37bdb)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(brain)** mark T-075 done after QA pass [T-075] - ([1d7f8ac](https://github.com/ddsha441981/drusty/commit/1d7f8ac67a6251cd31354756ba392e807e1efd9d)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(build)** mark T-002 done after QA pass [T-002] - ([1fc1fbc](https://github.com/ddsha441981/drusty/commit/1fc1fbce8d897bdcee67f72a33844338c8e1167d)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(build)** pin toolchain and configure fmt/clippy/deny gates [T-002] - ([42acf42](https://github.com/ddsha441981/drusty/commit/42acf4243ce67a2e7a0cbc2cd3046d3afd7f79b9)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(domain-core)** mark T-013 done after QA pass [T-013] - ([438f4d2](https://github.com/ddsha441981/drusty/commit/438f4d2f576ca8bc9f035abe3227ff8a71f135a4)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -86,6 +87,7 @@
 - **(workspace)** add core purity grep gate script [T-001] - ([6c6639b](https://github.com/ddsha441981/drusty/commit/6c6639bbe82f394c7499e902ee05914aaf785a46)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** scaffold cargo workspace with crate skeletons [T-001] - ([f036f5e](https://github.com/ddsha441981/drusty/commit/f036f5efe5ad2fbb0d7868900f8b350e11b12263)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Documentation
+- **(changelog)** regenerate from conventional commits [T-075] - ([d485c45](https://github.com/ddsha441981/drusty/commit/d485c4514a641981d5c585438d10bee07b99f5e8)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-076] - ([0bc8deb](https://github.com/ddsha441981/drusty/commit/0bc8debaf42b6f9a89af10fd2081b6fa503f27b2)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-056] - ([4a7a016](https://github.com/ddsha441981/drusty/commit/4a7a016c38184b37b1a794879f6e02200c28049f)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-053] - ([bb997e2](https://github.com/ddsha441981/drusty/commit/bb997e235ac2789538be8d2a14f27844a8de7692)) - [@ddsha441981](https://github.com/ddsha441981)
