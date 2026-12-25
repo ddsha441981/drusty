@@ -5,6 +5,7 @@
 //! gate. See [`tools`].
 
 pub mod actions;
+pub mod cap;
 pub mod digests;
 pub mod events;
 pub mod flow;
@@ -19,6 +20,11 @@ pub mod tools;
 pub use actions::{
     event_name, state_name, ActionResult, ActionStatus, CallAction, ControlChannel, ControlError,
     ControlRegistry, ControlSender, ControlledSession, ACTION_TIMEOUT, CONTROL_CAPACITY,
+};
+pub use cap::{
+    DurationCapConfig, DurationError, DurationGuard, GuardAction, DEFAULT_MAX_CALL_SECS,
+    DEFAULT_SPAM_MAX_CALL_SECS, DEFAULT_WRAP_MESSAGE, MAX_CALL_SECS_LIMIT, MAX_WRAP_MESSAGE_CHARS,
+    SPAM_MODE_NAME,
 };
 pub use digests::{
     build_call_digest, build_daily_digest, local_day_window, next_digest_at, DailyDigestInput,
