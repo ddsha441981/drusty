@@ -1,4 +1,4 @@
-## Unreleased ([d5baa11..68e8fc4](https://github.com/ddsha441981/drusty/compare/d5baa11..68e8fc4))
+## Unreleased ([d5baa11..6b98bf6](https://github.com/ddsha441981/drusty/compare/d5baa11..6b98bf6))
 #### Bug Fixes
 - **(app)** pin lint old-target-api check for AGP 8.7 toolchain [T-067] - ([a00306f](https://github.com/ddsha441981/drusty/commit/a00306fcba15530623e46d9da591eafbe50f703c)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(ci)** install glib dev headers for livekit webrtc build [T-088] - ([20409e7](https://github.com/ddsha441981/drusty/commit/20409e7dcecb4e439ec6491468cbce0bfa5c588e)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -64,6 +64,7 @@
 - **(router)** mark T-018 done after QA pass [T-018] - ([1a91fae](https://github.com/ddsha441981/drusty/commit/1a91fae5640bab015e1bb1d091f02f6125869f8a)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** mark T-017 done after QA pass [T-017] - ([6709de1](https://github.com/ddsha441981/drusty/commit/6709de104dc33eb337b03f8fd3e48ae03603ca7b)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** mark T-016 done after QA pass [T-016] - ([24c59c0](https://github.com/ddsha441981/drusty/commit/24c59c0858605b37c45c1f144836859853841078)) - [@ddsha441981](https://github.com/ddsha441981)
+- **(voice)** mark T-024 done after QA pass [T-024] - ([6b98bf6](https://github.com/ddsha441981/drusty/commit/6b98bf6ed035b76f770c66b81634773d40ffb907)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(voice)** mark T-026 done after QA pass [T-026] - ([68e8fc4](https://github.com/ddsha441981/drusty/commit/68e8fc4b8ce5b54c239c18f894538f5c4c516333)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(voice)** mark T-030 done after QA pass [T-030] - ([5166ebd](https://github.com/ddsha441981/drusty/commit/5166ebd40f075b1bf06619d091914a2678a4215a)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(voice)** mark T-028 done after QA pass [T-028] - ([175a5c3](https://github.com/ddsha441981/drusty/commit/175a5c37b439a724c5cd507f271f95b91f8fcc5d)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -72,6 +73,7 @@
 - **(workspace)** add core purity grep gate script [T-001] - ([6c6639b](https://github.com/ddsha441981/drusty/commit/6c6639bbe82f394c7499e902ee05914aaf785a46)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(workspace)** scaffold cargo workspace with crate skeletons [T-001] - ([f036f5e](https://github.com/ddsha441981/drusty/commit/f036f5efe5ad2fbb0d7868900f8b350e11b12263)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Documentation
+- **(changelog)** regenerate from conventional commits [T-026] - ([2d0e9be](https://github.com/ddsha441981/drusty/commit/2d0e9bedb5078af28edffbdea171164711c93caa)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-030] - ([706d202](https://github.com/ddsha441981/drusty/commit/706d20225a98edcf04b301abc19a9ce551247f59)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-028] - ([0d08e08](https://github.com/ddsha441981/drusty/commit/0d08e08384c6e8161e240491cc11378759dbdce3)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(changelog)** regenerate from conventional commits [T-025] - ([b4d00d0](https://github.com/ddsha441981/drusty/commit/b4d00d02dddfbc11a7fcf731cb7620fb924c7fd0)) - [@ddsha441981](https://github.com/ddsha441981)
@@ -190,6 +192,7 @@
 - **(router)** brain port with sse streaming adapter and typed errors [T-017] - ([d5c62d3](https://github.com/ddsha441981/drusty/commit/d5c62d3eba831a6e9701822558c7b98e51404c24)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(router)** aes-gcm key vault with masked display and zeroization [T-016] - ([e851e17](https://github.com/ddsha441981/drusty/commit/e851e17bd585ffb41d19b8b56cda2171726e17e4)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Spikes
+- **(voice)** gemini live s2s baseline benchmark and go-no-go gate [T-024] - ([5ce881b](https://github.com/ddsha441981/drusty/commit/5ce881b3cdada50f43dbc26a688fec119497feef)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(voice)** asr shootout nova-3 vs saarika wer and latency [T-026] - ([4ebbb26](https://github.com/ddsha441981/drusty/commit/4ebbb26cd9085906e884f74c30d807d008e81db4)) - [@ddsha441981](https://github.com/ddsha441981)
 - **(voice)** tts shootout bulbul vs elevenlabs on hinglish fixtures [T-025] - ([c3b1815](https://github.com/ddsha441981/drusty/commit/c3b181539e09ef078c3bfbfcbc4617c7ffef7e6b)) - [@ddsha441981](https://github.com/ddsha441981)
 #### Tests
