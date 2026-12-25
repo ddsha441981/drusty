@@ -20,7 +20,7 @@ pub use brain::{
     TokenStream,
 };
 
-pub use notify::{Error as NotifyError, Notification, Notify};
+pub use notify::{Error as NotifyError, Notification, Notify, ALARM_CHANNEL};
 
 pub use tts::{
     AudioChunk, AudioStream, Error as TtsError, Language as TtsLanguage, Request as TtsRequest,

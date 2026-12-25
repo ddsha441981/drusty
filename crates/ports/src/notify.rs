@@ -3,13 +3,22 @@
 //! Notifications carry only the alias token, contact label and masked number —
 //! never raw phone numbers or credentials. The `call_sid` doubles as the
 //! device-side notification tag so a `ModeDetected` update replaces the same
-//! notification in place (T-069 Android semantics).
+//! notification in place (T-069 Android semantics). Alarm pushes carry
+//! `data.channel = "alarms"` so the push adapter routes them to the Android
+//! ALARMS channel with a distinct tag (T-053).
 
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
 
 use crate::pii_vault::TenantId;
+
+/// Android notification channel id for urgency alarms (T-053/T-069).
+///
+/// The companion app creates this channel before any push is rendered by the
+/// push adapter (`android.notification.channel_id`); policy alarm payloads set
+/// `data.channel` to this value.
+pub const ALARM_CHANNEL: &str = "alarms";
 
 /// Owner-device push notification rendered by the policy layer.
 #[derive(Debug, Clone, PartialEq, Eq)]

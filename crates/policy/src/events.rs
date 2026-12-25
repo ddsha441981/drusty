@@ -5,13 +5,16 @@
 //! consumer loop onto a `tokio::broadcast` bus, and rendered into owner push
 //! notifications: `CallStarted` fires the greeting push and `ModeDetected`
 //! updates the same notification in place (same `call_sid` tag, T-069).
+//! `UrgencyAlarm` fires a separate high-priority alarm push on the ALARMS
+//! channel (`data.channel=alarms`, rendered with a `{call_sid}-alarm` tag by
+//! the FCM adapter); T-053 alarm semantics, still zero auto-transfer.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use domain_core::{DomainEvent, Urgency};
-use ports::notify::{Notification, Notify};
+use ports::notify::{Notification, Notify, ALARM_CHANNEL};
 use ports::pii_vault::TenantId;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
@@ -329,8 +332,11 @@ pub async fn run_outbox_consumer(outbox: Outbox, bus: EventBus, interval: Durati
 ///
 /// `CallStarted` renders the greeting push (label · alias · masked, data
 /// `update=false`); `ModeDetected` renders the in-place update (same
-/// `call_sid` tag, title carries the mode hint, data `update=true`, `mode`).
-/// Other events produce no push in T-047. Uses Direct ON copy; see
+/// `call_sid` tag, title carries the mode hint, data `update=true`, `mode`);
+/// `UrgencyAlarm` renders a separate alarm push (`data.channel=alarms`,
+/// `urgency`, `update=false`, title `Urgency alarm — {Low|Medium|High}`) that
+/// the FCM adapter sends on Android's ALARMS channel with a distinct tag.
+/// Other events produce no push. Uses Direct ON copy; see
 /// [`build_notification_for`] for the toggle-aware variant.
 pub fn build_notification(item: &OutboxEvent) -> Option<Notification> {
     build_notification_for(item, ToggleState::On)
@@ -388,8 +394,21 @@ pub fn build_notification_for(item: &OutboxEvent, toggle: ToggleState) -> Option
                 data,
             })
         }
-        CallEventKind::UrgencyAlarm { .. }
-        | CallEventKind::MessageTaken
+        CallEventKind::UrgencyAlarm { urgency } => {
+            let urgency = urgency.to_ascii_lowercase();
+            data.insert("event".to_owned(), "urgency_alarm".to_owned());
+            data.insert("update".to_owned(), "false".to_owned());
+            data.insert("urgency".to_owned(), urgency.clone());
+            data.insert("channel".to_owned(), ALARM_CHANNEL.to_owned());
+            Some(Notification {
+                tenant_id: item.tenant_id,
+                call_sid: ctx.call_sid.clone(),
+                title: format!("Urgency alarm — {}", display_mode(&urgency)),
+                body: identity,
+                data,
+            })
+        }
+        CallEventKind::MessageTaken
         | CallEventKind::TransferRequested
         | CallEventKind::CallEnded => None,
     }
@@ -644,7 +663,61 @@ mod tests {
         let Some(alert) = event(DomainEvent::UrgencyAlarm(Urgency::High)) else {
             return;
         };
-        assert!(build_notification(&alert).is_none());
+        let Some(alarm) = build_notification(&alert) else {
+            return;
+        };
+        assert_eq!(alarm.call_sid, "CA-045");
+        assert_eq!(alarm.title, "Urgency alarm — High");
+        assert_eq!(alarm.body, "Family · CALLER-4 · 97xxxx3435");
+        assert_eq!(
+            alarm.data.get("event").map(String::as_str),
+            Some("urgency_alarm")
+        );
+        assert_eq!(
+            alarm.data.get("channel").map(String::as_str),
+            Some(ALARM_CHANNEL)
+        );
+        assert_eq!(alarm.data.get("urgency").map(String::as_str), Some("high"));
+        assert_eq!(alarm.data.get("update").map(String::as_str), Some("false"));
+    }
+
+    #[test]
+    fn urgency_alarm_maps_every_level_to_alarm_channel_push() {
+        for (urgency, expected_title, expected_data) in [
+            (Urgency::Low, "Urgency alarm — Low", "low"),
+            (Urgency::Medium, "Urgency alarm — Medium", "medium"),
+            (Urgency::High, "Urgency alarm — High", "high"),
+        ] {
+            let Some(item) = event(DomainEvent::UrgencyAlarm(urgency)) else {
+                return;
+            };
+            let Some(notification) = build_notification_for(&item, ToggleState::Off) else {
+                return;
+            };
+            assert_eq!(notification.title, expected_title);
+            assert_eq!(notification.body, "Family · CALLER-4 · 97xxxx3435");
+            assert_eq!(
+                notification.data.get("urgency").map(String::as_str),
+                Some(expected_data)
+            );
+            assert_eq!(
+                notification.data.get("channel").map(String::as_str),
+                Some(ALARM_CHANNEL)
+            );
+            assert_eq!(
+                notification.data.get("direct").map(String::as_str),
+                Some("off")
+            );
+            assert_eq!(
+                notification.data.get("alias").map(String::as_str),
+                Some("CALLER-4")
+            );
+            assert_eq!(
+                notification.data.get("masked").map(String::as_str),
+                Some("97xxxx3435")
+            );
+            assert!(!has_raw_digit_run(&notification.body));
+        }
     }
 
     #[tokio::test]

@@ -10,6 +10,7 @@ pub mod events;
 pub mod flow;
 pub mod guard;
 pub mod interview;
+pub mod messages;
 pub mod modes;
 pub mod screening;
 pub mod tier1;
@@ -44,6 +45,11 @@ pub use interview::{
     PolicyAnswerError, PolicyAnswers, PolicyTopic, DEFAULT_SLOT_OFFER, INTERVIEW_CONTEXT_CARD,
     INTERVIEW_HARD_RULE, INTERVIEW_SYSTEM_PROMPT, MAX_POLICY_ANSWER_CHARS, RESUME_CARD_EMPTY,
     RESUME_CARD_LOCKED,
+};
+pub use messages::{
+    AlarmThreshold, CapturedMessage, MessageConfig, MessageError, MessageOutcome, MessageTaking,
+    UrgencyScore, UrgencyScorer, DEFAULT_ALARM_THRESHOLD, DEFAULT_MAX_FIELD_CHARS,
+    MAX_FIELD_CHARS_LIMIT, MAX_TURN_CHARS, MAX_URGENCY_RESPONSE_BYTES, URGENCY_SYSTEM_PROMPT,
 };
 pub use modes::{
     load_configs, next_change, prompt_version, DetailSharing, LanguageMix, ModeConfig, ModeError,

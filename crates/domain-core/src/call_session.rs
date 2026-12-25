@@ -121,7 +121,8 @@ pub enum Trigger {
     GreetingComplete,
     /// Screening classified the mode (also allowed mid-call in Conversing).
     ModeClassified(Mode),
-    /// Urgency detected during Screening or Conversing (state unchanged).
+    /// Urgency detected during Screening, Conversing or TakingMessage
+    /// (state unchanged; T-053 per-turn urgency scoring while taking a message).
     UrgencyDetected(Urgency),
     /// Conversation decided the call flow.
     Decide(Decision),
@@ -234,6 +235,7 @@ impl CallSession {
     /// | Screening | UrgencyDetected(u) | Screening | UrgencyAlarm(u) |
     /// | Conversing | ModeClassified(m) | Conversing | ModeDetected(m) |
     /// | Conversing | UrgencyDetected(u) | Conversing | UrgencyAlarm(u) |
+    /// | TakingMessage | UrgencyDetected(u) | TakingMessage | UrgencyAlarm(u) |
     /// | Conversing | Decide(TakeMessage) | TakingMessage | — |
     /// | Conversing | Decide(Schedule) | Scheduling | — |
     /// | Conversing | Decide(Transfer) | Transferring | TransferRequested |
@@ -266,6 +268,9 @@ impl CallSession {
             }
             (S::Conversing, T::UrgencyDetected(level)) => {
                 self.transition(S::Conversing, vec![DomainEvent::UrgencyAlarm(level)])
+            }
+            (S::TakingMessage, T::UrgencyDetected(level)) => {
+                self.transition(S::TakingMessage, vec![DomainEvent::UrgencyAlarm(level)])
             }
             (S::Conversing, T::Decide(D::TakeMessage)) => self.transition(S::TakingMessage, vec![]),
             (S::Conversing, T::Decide(D::Schedule)) => self.transition(S::Scheduling, vec![]),

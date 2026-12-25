@@ -78,6 +78,12 @@ const LEGAL: &[Row] = &[
     },
     Row {
         from: S::TakingMessage,
+        trigger: T::UrgencyDetected(Urgency::Low),
+        to: S::TakingMessage,
+        events: &[E::UrgencyAlarm(Urgency::Low)],
+    },
+    Row {
+        from: S::TakingMessage,
         trigger: T::MessageCompleted,
         to: S::Ended,
         events: &[E::MessageTaken, E::CallEnded],
@@ -254,7 +260,7 @@ fn mode_classified_preserves_payload_in_screening_and_conversing() {
 
 #[test]
 fn urgency_detected_preserves_payload_without_changing_state() {
-    for state in [S::Screening, S::Conversing] {
+    for state in [S::Screening, S::Conversing, S::TakingMessage] {
         for level in Urgency::ALL {
             let mut session = session_in(state);
             assert_eq!(

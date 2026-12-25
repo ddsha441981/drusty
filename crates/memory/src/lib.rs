@@ -23,6 +23,7 @@ pub mod calls;
 pub mod digests;
 pub mod feedback;
 pub mod labels;
+pub mod messages;
 pub mod retention;
 pub mod summaries;
 
@@ -38,6 +39,9 @@ pub use feedback::{
     MAX_UP_RATE_BPS,
 };
 pub use labels::{mode_for_label, ContactLabel, LabelLookup, LabelStore};
+pub use messages::{
+    message_by_call_sid, save_message, MessageRecord, NewMessage, MAX_MESSAGE_FIELD_CHARS,
+};
 pub use retention::{enforce, latest_run, CleanupReport, DEFAULT_RETENTION_DAYS};
 pub use summaries::{
     build_prompt, parse_summary, recent_caller_history, save_summary, CallSummary,
@@ -78,6 +82,9 @@ pub enum Error {
     /// Session-end record field failed validation (field name only, no value).
     #[error("invalid session field: {0}")]
     InvalidSessionField(&'static str),
+    /// Structured message field failed validation (field name only, no value).
+    #[error("invalid message field: {0}")]
+    InvalidMessageField(&'static str),
     /// Retention window was zero days.
     #[error("invalid retention days")]
     InvalidRetentionDays,

@@ -459,7 +459,9 @@ async fn scripted_anonymous_to_interview_switch_preserves_history_and_notifies(
         ];
         let _ = writeln!(std::io::stderr().lock(), "{}", lines.join("\n"));
     }
-    assert_eq!(sent.len(), 1);
+    // T-053: the urgency event in the same batch now produces an alarm push
+    // on the alarms channel in addition to the T-047 mode update.
+    assert_eq!(sent.len(), 2);
     if let Some(update) = sent.first() {
         assert_eq!(update.call_sid, CALL_SID);
         assert_eq!(update.title, "Incoming call — mode: Interview");
@@ -472,6 +474,21 @@ async fn scripted_anonymous_to_interview_switch_preserves_history_and_notifies(
         assert_eq!(
             update.data.get("mode").map(String::as_str),
             Some("interview")
+        );
+    }
+    if let Some(alarm) = sent.get(1) {
+        assert_eq!(alarm.call_sid, CALL_SID);
+        assert_eq!(alarm.title, "Urgency alarm — Low");
+        assert_eq!(alarm.body, "CALLER-4 · 97xxxx3435");
+        assert_eq!(
+            alarm.data.get("event").map(String::as_str),
+            Some("urgency_alarm")
+        );
+        assert_eq!(alarm.data.get("update").map(String::as_str), Some("false"));
+        assert_eq!(alarm.data.get("urgency").map(String::as_str), Some("low"));
+        assert_eq!(
+            alarm.data.get("channel").map(String::as_str),
+            Some("alarms")
         );
     }
     Ok(())
