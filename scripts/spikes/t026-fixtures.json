@@ -1,0 +1,22 @@
+[
+  { "id": 1, "category": "hr", "text": "नमस्ते, मैं HR से बोल रही हूँ। DevOps role के लिए आपका interview कल शाम 4 बजे fix है।" },
+  { "id": 2, "category": "hr", "text": "आपका resume मिल गया है, पर notice period और expected CTC एक बार confirm कर दीजिए।" },
+  { "id": 3, "category": "hr", "text": "Interview दो rounds में होगा, पहला technical और दूसरा manager discussion।" },
+  { "id": 4, "category": "hr", "text": "Offer letter की details पर हम कल call करके बात करते हैं, आपका time slot बता दीजिए।" },
+  { "id": 5, "category": "family", "text": "बेटा, खाना खा लिया? मम्मी पूछ रही थीं कि तुम आज घर कब आओगे।" },
+  { "id": 6, "category": "family", "text": "कल तुम्हारी दादी का checkup है, तो सुबह 9 बजे hospital पहुँच जाना।" },
+  { "id": 7, "category": "family", "text": "होली की shopping के लिए पैसे भेज दिए हैं, और कुछ चाहिए तो बता देना।" },
+  { "id": 8, "category": "family", "text": "तू बाहर गया है ना, तो वापसी में दूध और bread लेते आना, fridge खाली है।" },
+  { "id": 9, "category": "friend", "text": "ओए, कल की party cancel हो गई यार। अब weekend पे कुछ plan करते हैं।" },
+  { "id": 10, "category": "friend", "text": "भाई, तूने woh movie देखी क्या? मुझे तो climax में नींद आ गई थी।" },
+  { "id": 11, "category": "friend", "text": "Cricket match शाम 7:30 बजे शुरू होगा, तू snacks लेकर समय पर आ जा।" },
+  { "id": 12, "category": "friend", "text": "अरे, तेरा phone बार बार cut हो रहा है, तू network change करके call कर।" },
+  { "id": 13, "category": "service", "text": "सर, आपका parcel आज शाम 7 बजे तक deliver हो जाएगा। OTP delivery time पर share करेंगे।" },
+  { "id": 14, "category": "service", "text": "आपकी appointment कल सुबह 11 बजे confirm है, doctor के साथ आधे घंटे का time रखिए।" },
+  { "id": 15, "category": "service", "text": "आपके area में electricity maintenance के कारण दोपहर 2 से 4 बजे power cut रहेगा।" },
+  { "id": 16, "category": "service", "text": "आपका order dispatch हो गया है, tracking link SMS पर भेज दिया गया है।" },
+  { "id": 17, "category": "spam", "text": "बधाई हो! आपने ₹50,000 का lottery जीता है। अभी verification के लिए अपना OTP बताइए।" },
+  { "id": 18, "category": "spam", "text": "सर, आपका bank account block होने वाला है, कृपया तुरंत KYC update के लिए link पर click करें।" },
+  { "id": 19, "category": "spam", "text": "मैं bank से बोल रहा हूँ, आपका debit card expire हो गया है, नया card activate करने के लिए CVV बताइए।" },
+  { "id": 20, "category": "spam", "text": "आपने एक lucky draw में free iPhone जीता है, सिर्फ delivery charge ₹999 अभी pay कर दीजिए।" }
+]
