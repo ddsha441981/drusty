@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 domain-core = { version = "0.1", path = "../domain-core" }
+futures-util = "0.3"
 jiff = "1"
 pii-guard = { version = "0.1", path = "../pii-guard" }
 ports = { version = "0.1", path = "../ports" }

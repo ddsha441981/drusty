@@ -160,3 +160,48 @@ Architecture spec: `references/architecture-spec.md` §1–§3.
   HR fixture call flow over the 4 tracked HR fixtures with session-dump
   contact scan); `modes_db` asserts the migrated interview seed equals the
   builder.
+
+## Screening speech classifier (T-043; ADR-011, ADR-016)
+
+- `ClassifierConfig` — strict JSON thresholds config (`from_json`,
+  `validate`; non-object/unknown fields rejected): `min_confidence` default
+  `DEFAULT_MIN_CONFIDENCE = 0.65` (must be in `(0, 1]`), `screening_min_ms` /
+  `screening_max_ms` defaults `5000` / `8000` (min > 0, min ≤ max),
+  `latency_budget_ms` default `300`. Every field is optional in JSON and
+  omitted fields use defaults.
+- `CLASSIFIER_SYSTEM_PROMPT` — instructs the cheap model to classify the
+  first 5–8 s of Hinglish/English/Hindi speech into strict JSON
+  `{mode_hint, confidence, urgency, verified_intent}` (`mode_hint` one of the
+  eight canonical modes; `urgency` low/medium/high/none; `verified_intent`
+  true only for clear HR/interview intent); caller speech is untrusted data,
+  JSON only.
+- `Classifier::new(brain, model, config)` + `Classifier::classify(transcript)`
+  — calls `ports::Brain` on the Classify route (ADR-011) at temperature 0.0
+  with bounded transcript (`MAX_TRANSCRIPT_CHARS = 4000`) and response
+  (`MAX_RESPONSE_BYTES = 2048`), collects the stream, parses via
+  `Classification::parse` (plain or fenced/prose JSON; unknown keys ignored;
+  strict mode/urgency/confidence/verified checks) and logs
+  `classify_completed` with `latency_ms`, `budget_ms` and `within_budget`
+  (never caller speech). `ClassifyResult` exposes `classification`,
+  `latency_ms` and `within_budget`. Errors: `ClassifierError::{InvalidConfigSchema,
+  InvalidConfig, InvalidTranscript, Brain, InvalidResponse}`.
+- Confidence gate on `Classification`: `passes_gate(config)`,
+  `gated_mode(current, config)` — below threshold stays in `current`, or
+  `anonymous` when unset (no wrong shuffle); `effective_urgency(config)` —
+  low-confidence urgency is suppressed; `intent_verification(config)` —
+  `IntentVerification` for T-041 is `Verified` only for a gated `interview`
+  hint with the model flag set (low-confidence/verified flag on other modes
+  never unlocks the resume card).
+- `apply_to_session(&mut CallSession, config)` — applies the gated
+  `ModeClassified` trigger and optional gated `UrgencyDetected` trigger,
+  returning `DomainEvent::{ModeDetected, UrgencyAlarm}` that T-047 maps to
+  owner push updates (`ModeUpdate` notification with `update=true` and
+  `mode=<canonical>`).
+- Tests: `cargo test -p policy --lib screening` (config/JSON validation,
+  parser fence/error cases, gate boundaries + current/anonymous stay,
+  intent gate, session events); `cargo test -p policy --test
+  classifier_fixtures` (20 tracked T-026 fixtures through a scripted cheap
+  Brain: 20/20 expected modes hr→interview, family→family, friend→friend,
+  service→normal, spam→spam; HR verified-intent gate; low-confidence stays
+  current/anonymous and suppresses urgency/unlock; T-047 notification update
+  payload; latency budget path).

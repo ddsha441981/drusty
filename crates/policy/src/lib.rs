@@ -11,6 +11,7 @@ pub mod flow;
 pub mod guard;
 pub mod interview;
 pub mod modes;
+pub mod screening;
 pub mod tier1;
 pub mod tools;
 
@@ -48,6 +49,11 @@ pub use modes::{
     load_configs, next_change, prompt_version, DetailSharing, LanguageMix, ModeConfig, ModeError,
     ModeKind, ModePolicy, ModeRegistry, ModeSnapshot, TransferMode, DEFAULT_CALLER_MEMORY_DEPTH,
     DEFAULT_PERSONA_NAME, MAX_CALLER_MEMORY_DEPTH,
+};
+pub use screening::{
+    Classification, Classifier, ClassifierConfig, ClassifierError, ClassifyResult,
+    CLASSIFIER_SYSTEM_PROMPT, DEFAULT_LATENCY_BUDGET_MS, DEFAULT_MIN_CONFIDENCE,
+    DEFAULT_SCREENING_MAX_MS, DEFAULT_SCREENING_MIN_MS, MAX_RESPONSE_BYTES, MAX_TRANSCRIPT_CHARS,
 };
 pub use tier1::{
     active_mode, anonymous_config, anonymous_policy, anonymous_system_prompt, initial_mode,

@@ -2678,6 +2678,7 @@ dependencies = [
  "async-trait",
  "domain-core",
  "fcm",
+ "futures-util",
  "jiff",
  "pii-guard",
  "ports",
