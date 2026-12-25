@@ -5,6 +5,7 @@ pub mod consent;
 pub mod echo;
 pub mod exotel_media;
 pub mod fallback;
+pub mod harness;
 pub mod health;
 pub mod identity;
 pub mod media;

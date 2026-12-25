@@ -285,3 +285,31 @@ else sees them (ADR-015):
   `cargo test -p gateway --release --test live_vad -- --ignored --nocapture`
   (release profile because debug tract inference is too slow for the 150 ms
   wall-clock assertion; logical detection latency is 64 ms).
+
+## Latency harness (T-032)
+
+- `src/harness.rs` + `src/bin/latency-harness.rs` inject 16 kHz PCM fixture
+  audio through the real Silero VAD/endpoint detector, `pipelining::start_turn`
+  + `SentenceSplitter`, `tts_pump::flush_outbound` and `silence::Detector`.
+  Provider stages use deterministic in-process doubles implementing
+  `ports::Asr`, `ports::Brain` and `ports::Tts` with a configurable `Profile`
+  (defaults: ASR final 185 ms = T-027 measured p50, LLM first token 400 ms
+  baseline inside the 500 ms budget, TTS first byte 130 ms = T-028 measured
+  p50; override with `--asr-ms`, `--llm-ms`, `--tts-ms`). No network or API
+  keys are used.
+- Suites: `full` (speech→speech stage timings), `barge-in` (Silero frames
+  paced at 32 ms into `BargeInMonitor` + queue flush), `silence` (20 ms
+  silence/re-arm frames + filler rotation) and `fixtures` (all three over
+  fixture audio). When `.fixtures/benchmarks/t026/audio16k` is absent (CI),
+  `fixtures` generates 20 deterministic voiced-speech-like PCM clips so the
+  nightly job runs without local recordings; `--fixtures DIR` or `--synthetic`
+  override the source.
+- Report (`Outcome::render`) prints p50/p95 per stage with budget p50 and
+  signed delta from `references/latency-budget.md`, p95 watchdog status,
+  barge-in onset→flush timings and silence prompt timing:
+  `cargo run --bin latency-harness -- --suite fixtures --report out.md`.
+  Nightly workflow runs it and uploads `out.md` (never blocking; regressions
+  open tickets per `ci/quality-gates.md` G-nightly).
+- Tests: `src/harness.rs` unit coverage for percentiles, suite parsing,
+  synthetic clip VAD endpoint, fast-profile all-suite run/report rows, budget
+  FAIL delta rendering and explicit missing fixture dir error.
