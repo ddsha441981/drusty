@@ -138,6 +138,8 @@ pub struct Config {
     pub transfer_leg_join_timeout_secs: u64,
     /// Caller-facing announce line when the owner leg never joins (T-049).
     pub transfer_fail_open_message: String,
+    /// Maximum words in the private owner whisper briefing (T-050).
+    pub briefing_max_words: usize,
 }
 
 impl Config {
@@ -162,6 +164,7 @@ impl Config {
             watchdog_window: crate::watchdog::DEFAULT_WINDOW,
             transfer_leg_join_timeout_secs: crate::transfer::DEFAULT_LEG_JOIN_TIMEOUT_SECS,
             transfer_fail_open_message: crate::transfer::DEFAULT_FAIL_OPEN_MESSAGE.to_owned(),
+            briefing_max_words: crate::whisper::DEFAULT_MAX_WORDS,
         }
     }
 
@@ -179,6 +182,13 @@ impl Config {
         crate::transfer::Config {
             leg_join_timeout: std::time::Duration::from_secs(self.transfer_leg_join_timeout_secs),
             fail_open_message: self.transfer_fail_open_message.clone(),
+        }
+    }
+
+    /// Builds the whisper-briefing configuration from the resolved config (T-050).
+    pub fn whisper_config(&self) -> crate::whisper::Config {
+        crate::whisper::Config {
+            max_words: self.briefing_max_words.max(1),
         }
     }
 
@@ -237,6 +247,9 @@ impl Config {
         }
         if let Some(v) = &overlay.transfer_fail_open_message {
             self.transfer_fail_open_message = v.clone();
+        }
+        if let Some(v) = overlay.briefing_max_words {
+            self.briefing_max_words = v;
         }
         for (mode, overlay) in &overlay.mode_copy {
             let entry = self.mode_copy.entry(mode.clone()).or_default();
@@ -366,6 +379,8 @@ pub struct Overlay {
     pub transfer_leg_join_timeout_secs: Option<u64>,
     /// Overrides [`Config::transfer_fail_open_message`] (T-049).
     pub transfer_fail_open_message: Option<String>,
+    /// Overrides [`Config::briefing_max_words`] (T-050).
+    pub briefing_max_words: Option<usize>,
 }
 
 impl Overlay {
@@ -819,5 +834,23 @@ fillers = ["interview filler"]
         let transfer = resolved.transfer_config();
         assert_eq!(transfer.leg_join_timeout, std::time::Duration::from_secs(5));
         assert_eq!(transfer.fail_open_message, "line busy hai, message boliye");
+
+        let whisper_defaults = Config::code_defaults().whisper_config();
+        assert_eq!(
+            whisper_defaults.max_words,
+            crate::whisper::DEFAULT_MAX_WORDS
+        );
+        let whisper = resolve(&[Overlay {
+            briefing_max_words: Some(12),
+            ..Overlay::default()
+        }])
+        .whisper_config();
+        assert_eq!(whisper.max_words, 12);
+        let clamped = resolve(&[Overlay {
+            briefing_max_words: Some(0),
+            ..Overlay::default()
+        }])
+        .whisper_config();
+        assert_eq!(clamped.max_words, 1);
     }
 }
