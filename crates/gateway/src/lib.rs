@@ -24,3 +24,4 @@ pub mod usage_meter;
 pub mod vad;
 pub mod watchdog;
 pub mod webhook;
+pub mod whisper;

@@ -15,6 +15,16 @@
 //!   the configured fail-open line (`connect nahi ho pa raha` by default) and
 //!   the notification updates to "Could not connect — taking a message".
 //!
+//! ## Whisper briefing (T-050; ADR-018)
+//!
+//! When a [`whisper::Pipeline`] is attached, the coordinator generates a
+//! short private summary from the request's [`whisper::Snapshot`] on the
+//! Summary route, synthesizes it to 8 kHz μ-law and plays it **only on the
+//! owner leg** (`play_to_owner_leg`) between the `briefing-start` and
+//! `briefing-done` marks, before applying `TransferCompleted`. The caller
+//! never receives that audio. Briefing failures (Summary/TTS/play) are
+//! logged and skipped; the call still bridges.
+//!
 //! Owner notifications reuse the call's `call_sid` tag (`data.update=true`)
 //! so they replace the incoming-call notification in place; payloads carry
 //! only alias/label/masked and never a raw phone number. The live session
@@ -28,8 +38,10 @@ use domain_core::{CallState, DomainEvent, StateError, Trigger};
 use policy::{CallAction, CallContext, ControlError, ControlledSession, ToggleState};
 use ports::notify::{Notification, Notify};
 use ports::pii_vault::TenantId;
-use ports::telephony::{AppIdentity, LegId, Telephony};
+use ports::telephony::{AppIdentity, AudioRef, LegId, Telephony};
 use tokio::sync::oneshot;
+
+use crate::whisper;
 
 /// Default seconds to wait for the owner leg to join the takeover conference.
 pub const DEFAULT_LEG_JOIN_TIMEOUT_SECS: u64 = 20;
@@ -130,6 +142,26 @@ pub struct AcceptRequest {
     pub owner_app: AppIdentity,
     /// Current Direct toggle for notification copy parity (`direct=on|off`).
     pub toggle: ToggleState,
+    /// Session-state facts for the private whisper briefing (T-050).
+    pub briefing: whisper::Snapshot,
+}
+
+/// Result of a successful private briefing playback on the owner leg (T-050).
+///
+/// Carries the scrubbed briefing text/facts for owner display (T-070) and
+/// the mark boundaries that bracket the playback before bridging.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BriefingPlayback {
+    /// Scrubbed briefing text and the session facts it matches.
+    pub briefing: whisper::Briefing,
+    /// Number of μ-law audio bytes played to the owner leg.
+    pub audio_bytes: usize,
+    /// Owner app VoIP leg that received the private playback.
+    pub leg: LegId,
+    /// Start boundary mark (`briefing-start`).
+    pub start_mark: &'static str,
+    /// Done boundary mark (`briefing-done`); the bridge runs after this mark.
+    pub done_mark: &'static str,
 }
 
 /// Outcome of the accept-driven takeover sequence.
@@ -143,6 +175,9 @@ pub enum Outcome {
         leg: LegId,
         /// Domain events emitted by `TransferCompleted`.
         events: Vec<DomainEvent>,
+        /// Private briefing played on the owner leg before bridging, when one
+        /// was generated and played successfully (T-050).
+        briefing: Option<BriefingPlayback>,
     },
     /// Owner leg never joined; the call failed open to message taking.
     FailOpen {
@@ -198,6 +233,7 @@ pub struct Coordinator {
     telephony: std::sync::Arc<dyn Telephony>,
     notify: Option<std::sync::Arc<dyn Notify>>,
     config: Config,
+    whisper: Option<whisper::Pipeline>,
 }
 
 impl Coordinator {
@@ -211,7 +247,15 @@ impl Coordinator {
             telephony,
             notify,
             config,
+            whisper: None,
         }
+    }
+
+    /// Attaches the whisper-briefing pipeline played to the owner leg before
+    /// bridging (T-050). Without it the coordinator keeps the T-049 behavior.
+    pub fn with_whisper(mut self, whisper: whisper::Pipeline) -> Self {
+        self.whisper = Some(whisper);
+        self
     }
 
     /// Borrows the transfer configuration.
@@ -274,7 +318,11 @@ impl Coordinator {
 
         let joined = tokio::time::timeout(self.config.leg_join_timeout, owner_joined).await;
         match joined {
-            Ok(Ok(())) => self.bridge(session, &request, conference, leg).await,
+            Ok(Ok(())) => {
+                let briefing = self.whisper_owner(&request, &leg).await;
+                self.bridge(session, &request, conference, leg, briefing)
+                    .await
+            }
             Ok(Err(_)) => {
                 tracing::warn!(
                     call_sid = %request.call.call_sid,
@@ -302,12 +350,75 @@ impl Coordinator {
         }
     }
 
+    async fn whisper_owner(
+        &self,
+        request: &AcceptRequest,
+        leg: &LegId,
+    ) -> Option<BriefingPlayback> {
+        let pipeline = self.whisper.as_ref()?;
+        let produced = match pipeline.produce(&request.briefing).await {
+            Ok(produced) => produced,
+            Err(err) => {
+                tracing::warn!(
+                    call_sid = %request.call.call_sid,
+                    leg = %leg,
+                    error = %err,
+                    event = "briefing_skipped",
+                    "whisper briefing unavailable; bridging without briefing"
+                );
+                return None;
+            }
+        };
+        let audio_bytes = produced.audio.len();
+        tracing::info!(
+            call_sid = %request.call.call_sid,
+            leg = %leg,
+            mark = whisper::BOUNDARY_START,
+            words = produced.briefing.words,
+            audio_bytes,
+            event = "briefing_mark",
+            "private briefing playback starting on owner leg"
+        );
+        if let Err(err) = self
+            .telephony
+            .play_to_owner_leg(leg.clone(), AudioRef::Mulaw8k(produced.audio))
+            .await
+        {
+            tracing::warn!(
+                call_sid = %request.call.call_sid,
+                leg = %leg,
+                mark = whisper::BOUNDARY_START,
+                error = %err,
+                event = "briefing_play_failed",
+                "owner-leg briefing playback failed; bridging without briefing"
+            );
+            return None;
+        }
+        tracing::info!(
+            call_sid = %request.call.call_sid,
+            leg = %leg,
+            mark = whisper::BOUNDARY_DONE,
+            words = produced.briefing.words,
+            audio_bytes,
+            event = "briefing_mark",
+            "private briefing playback complete on owner leg; bridging"
+        );
+        Some(BriefingPlayback {
+            briefing: produced.briefing,
+            audio_bytes,
+            leg: leg.clone(),
+            start_mark: whisper::BOUNDARY_START,
+            done_mark: whisper::BOUNDARY_DONE,
+        })
+    }
+
     async fn bridge(
         &self,
         session: &mut ControlledSession,
         request: &AcceptRequest,
         conference: String,
         leg: LegId,
+        briefing: Option<BriefingPlayback>,
     ) -> Result<Outcome, Error> {
         let events = session.apply_trigger(Trigger::TransferCompleted)?;
         self.notify_phase(request, Phase::Bridged).await;
@@ -315,6 +426,7 @@ impl Coordinator {
             call_sid = %request.call.call_sid,
             conference = %conference,
             leg = %leg,
+            briefing_played = briefing.is_some(),
             event = "transfer_bridged",
             state = "ended",
             "owner leg joined; caller and owner bridged"
@@ -323,6 +435,7 @@ impl Coordinator {
             conference,
             leg,
             events,
+            briefing,
         })
     }
 
@@ -420,6 +533,7 @@ mod tests {
             call,
             owner_app: AppIdentity::new("owner-app"),
             toggle: ToggleState::On,
+            briefing: whisper::Snapshot::default(),
         };
         for phase in [Phase::Connecting, Phase::Bridged, Phase::FailOpen] {
             let notification = notification_for(&request, phase);

@@ -445,3 +445,20 @@ else sees them (ADR-015):
   (L-49), so `Coordinator::accept` is the session-pipeline hook exercised by
   `tests/transfer_fixture.rs` (happy bridge, leg-never-joins timeout chaos,
   dial-failure chaos, message taken after fail-open).
+
+## Whisper briefing before bridge (T-050; ADR-018)
+
+`gateway::whisper` generates the owner-only pre-bridge briefing from the live
+session state snapshot (`mode`, `reason`, `urgency`, `last_exchanges`) on the
+Summary task route (`ports::Brain`), scrubs PII before prompt/TTS, truncates to
+`briefing_max_words` (default 24 ≈ 5 s; overlay key `briefing_max_words`) and
+synthesizes 8 kHz μ-law audio through `ports::Tts`.
+
+`transfer::Coordinator::with_whisper(pipeline)` plays that audio via
+`Telephony::play_to_owner_leg(owner_leg, AudioRef::Mulaw8k(..))` after the
+owner joins and before `TransferCompleted`; marks `briefing-start` /
+`briefing-done` bracket the playback and the caller stream never receives it.
+`Outcome::Bridged.briefing` returns the scrubbed facts/text/marks for owner
+display (T-070). Summary/TTS/playback failures log and skip the briefing while
+the call still bridges. Fixture:
+`cargo test -p gateway --test whisper_briefing_fixture -- --nocapture`.

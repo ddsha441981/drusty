@@ -18,6 +18,7 @@ use domain_core::{CallState, DomainEvent, Mode, Trigger};
 use gateway::transfer::{
     conference_name, AcceptRequest, Config as TransferConfig, Coordinator, Outcome, Phase,
 };
+use gateway::whisper::Snapshot as BriefingSnapshot;
 use policy::{CallContext, ControlledSession, ToggleState};
 use ports::notify::{Error as NotifyError, Notification, Notify};
 use ports::pii_vault::TenantId;
@@ -139,6 +140,7 @@ fn request() -> Option<AcceptRequest> {
         call,
         owner_app: AppIdentity::new(OWNER_APP),
         toggle: ToggleState::On,
+        briefing: BriefingSnapshot::default(),
     })
 }
 
@@ -166,6 +168,7 @@ async fn happy_path_accept_dials_owner_and_bridges_on_join() {
         conference,
         leg,
         events,
+        briefing,
     }) = outcome
     else {
         log(&format!(
@@ -179,6 +182,10 @@ async fn happy_path_accept_dials_owner_and_bridges_on_join() {
     assert_eq!(conference, format!("call-{CALL_SID}"));
     assert_eq!(leg.as_str(), "leg-owner-1");
     assert_eq!(events, vec![DomainEvent::CallEnded]);
+    assert!(
+        briefing.is_none(),
+        "no whisper pipeline attached in T-049 fixture"
+    );
     assert_eq!(session.state(), CallState::Ended);
     assert_eq!(telephony.lines(), vec!["dial:owner-app".to_owned()]);
 
