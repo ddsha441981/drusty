@@ -413,3 +413,35 @@ else sees them (ADR-015):
 - Tests: `src/harness.rs` unit coverage for percentiles, suite parsing,
   synthetic clip VAD endpoint, fast-profile all-suite run/report rows, budget
   FAIL delta rendering and explicit missing fixture dir error.
+
+## Accept-driven VoIP transfer with fail-open (T-049)
+
+- `src/transfer.rs` — `Coordinator` orchestrates the owner Accept tap:
+  `ControlledSession::apply_action(Accept)` moves `Conversing → Transferring`
+  (`TransferRequested`), the owner app identity is dialed through
+  `ports::Telephony::dial_app_identity`, and the call joins conference/room
+  `call-{call_sid}` (shared with the T-014 Twilio bridge helper and the
+  ADR-023 LiveKit room name). `Coordinator::accept` waits up to
+  `Config::transfer_leg_join_timeout_secs` (default 20 s, overridable via the
+  config overlay `transfer_leg_join_timeout_secs`) for the session layer's
+  owner-join signal.
+- Happy path: join signal arrives → domain `TransferCompleted` ends the AI
+  session and the owner notification updates in place to `Call connected`
+  (`data.update=true`, `event=transfer_connected`). Fail-open: dial failure,
+  join-signal close or timeout → domain `TransferFailed` moves the call to
+  `TakingMessage`, the coordinator returns the configured announcement
+  (`transfer_fail_open_message`, default `connect nahi ho pa raha`) for the
+  agent to speak and logs `transfer_fail_open`; the notification updates to
+  `Could not connect — taking a message` (`event=transfer_failed`). Transfers
+  never dial a PSTN number (ADR-003).
+- Notifications reuse the call's `call_sid` tag (`Connecting your call…` →
+  `Call connected` / `Could not connect — taking a message`) and carry only
+  alias/label/masked plus `direct=on|off` — no raw numbers. Notification
+  failures are logged (`transfer_notify_failed`) and never break the bridge or
+  fail-open path.
+- `Config::transfer_config()` builds `transfer::Config` from the resolved
+  gateway config (`transfer_leg_join_timeout_secs`,
+  `transfer_fail_open_message`). The live session loop is still not wired
+  (L-49), so `Coordinator::accept` is the session-pipeline hook exercised by
+  `tests/transfer_fixture.rs` (happy bridge, leg-never-joins timeout chaos,
+  dial-failure chaos, message taken after fail-open).
