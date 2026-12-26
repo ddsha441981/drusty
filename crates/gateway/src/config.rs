@@ -134,6 +134,10 @@ pub struct Config {
     pub watchdog_sustain_secs: u64,
     /// Latency watchdog rolling window capacity in samples (T-052).
     pub watchdog_window: usize,
+    /// Seconds to wait for the owner app leg to join before fail-open (T-049).
+    pub transfer_leg_join_timeout_secs: u64,
+    /// Caller-facing announce line when the owner leg never joins (T-049).
+    pub transfer_fail_open_message: String,
 }
 
 impl Config {
@@ -156,6 +160,8 @@ impl Config {
             watchdog_budget_ms: crate::watchdog::BUDGET_MS,
             watchdog_sustain_secs: crate::watchdog::DEFAULT_SUSTAIN_SECS,
             watchdog_window: crate::watchdog::DEFAULT_WINDOW,
+            transfer_leg_join_timeout_secs: crate::transfer::DEFAULT_LEG_JOIN_TIMEOUT_SECS,
+            transfer_fail_open_message: crate::transfer::DEFAULT_FAIL_OPEN_MESSAGE.to_owned(),
         }
     }
 
@@ -165,6 +171,14 @@ impl Config {
             budget_ms: self.watchdog_budget_ms,
             window: self.watchdog_window,
             sustain: std::time::Duration::from_secs(self.watchdog_sustain_secs),
+        }
+    }
+
+    /// Builds the takeover transfer configuration from the resolved config (T-049).
+    pub fn transfer_config(&self) -> crate::transfer::Config {
+        crate::transfer::Config {
+            leg_join_timeout: std::time::Duration::from_secs(self.transfer_leg_join_timeout_secs),
+            fail_open_message: self.transfer_fail_open_message.clone(),
         }
     }
 
@@ -217,6 +231,12 @@ impl Config {
         }
         if let Some(v) = overlay.watchdog_window {
             self.watchdog_window = v;
+        }
+        if let Some(v) = overlay.transfer_leg_join_timeout_secs {
+            self.transfer_leg_join_timeout_secs = v;
+        }
+        if let Some(v) = &overlay.transfer_fail_open_message {
+            self.transfer_fail_open_message = v.clone();
         }
         for (mode, overlay) in &overlay.mode_copy {
             let entry = self.mode_copy.entry(mode.clone()).or_default();
@@ -342,6 +362,10 @@ pub struct Overlay {
     pub watchdog_sustain_secs: Option<u64>,
     /// Overrides [`Config::watchdog_window`] (T-052).
     pub watchdog_window: Option<usize>,
+    /// Overrides [`Config::transfer_leg_join_timeout_secs`] (T-049).
+    pub transfer_leg_join_timeout_secs: Option<u64>,
+    /// Overrides [`Config::transfer_fail_open_message`] (T-049).
+    pub transfer_fail_open_message: Option<String>,
 }
 
 impl Overlay {
@@ -776,5 +800,24 @@ fillers = ["interview filler"]
         if missing {
             assert!(matches!(Secrets::from_env(), Err(Error::Io(_))));
         }
+    }
+
+    #[test]
+    fn transfer_config_defaults_and_overlay_override() {
+        let defaults = Config::code_defaults().transfer_config();
+        assert_eq!(
+            defaults.leg_join_timeout,
+            std::time::Duration::from_secs(20)
+        );
+        assert_eq!(defaults.fail_open_message, "connect nahi ho pa raha");
+
+        let resolved = resolve(&[Overlay {
+            transfer_leg_join_timeout_secs: Some(5),
+            transfer_fail_open_message: Some("line busy hai, message boliye".to_owned()),
+            ..Overlay::default()
+        }]);
+        let transfer = resolved.transfer_config();
+        assert_eq!(transfer.leg_join_timeout, std::time::Duration::from_secs(5));
+        assert_eq!(transfer.fail_open_message, "line busy hai, message boliye");
     }
 }
