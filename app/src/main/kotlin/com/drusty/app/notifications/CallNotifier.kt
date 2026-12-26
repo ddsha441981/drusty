@@ -7,6 +7,7 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.drusty.app.MainActivity
 import com.drusty.app.R
+import com.drusty.app.call.CallLaunch
 
 /** Builds and posts call/alarm notifications with owner action buttons. */
 class CallNotifier(
@@ -64,12 +65,20 @@ class CallNotifier(
             .setContentTitle(data.title)
             .setContentText(data.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(data.body))
-            .setContentIntent(openAppPendingIntent())
+            .setContentIntent(callPendingIntent(data))
             .setCategory(category)
             .setAutoCancel(true)
             .setOnlyAlertOnce(data.update)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_MAX)
+
+    /** Cancels the incoming-call and alarm notifications for [callSid]. */
+    fun cancelForCall(callSid: String) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.cancel(callSid, callSid.hashCode())
+        val alarmTag = "$callSid-alarm"
+        manager.cancel(alarmTag, alarmTag.hashCode())
+    }
 
     private fun addActions(
         builder: NotificationCompat.Builder,
@@ -87,6 +96,24 @@ class CallNotifier(
                 )
             builder.addAction(R.drawable.ic_stat_notification, context.getString(action.labelRes), pendingIntent)
         }
+    }
+
+    private fun callPendingIntent(data: CallNotificationData): PendingIntent {
+        val intent =
+            Intent(context, MainActivity::class.java).apply {
+                action = CallLaunch.ACTION_OPEN_CALL
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(CallLaunch.EXTRA_CALL_SID, data.callSid)
+                data.callId?.let { putExtra(CallLaunch.EXTRA_CALL_ID, it) }
+                putExtra(CallLaunch.EXTRA_TITLE, data.title)
+                putExtra(CallLaunch.EXTRA_BODY, data.body)
+            }
+        return PendingIntent.getActivity(
+            context,
+            data.notificationId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun openAppPendingIntent(): PendingIntent {

@@ -1,6 +1,7 @@
 package com.drusty.app.notifications
 
 import com.drusty.app.data.SESSION_COOKIE
+import com.drusty.app.data.lookupCallId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -19,7 +20,6 @@ private const val HTTP_UNAUTHORIZED = 401
 private const val HTTP_NOT_FOUND = 404
 private const val HTTP_CONFLICT = 409
 private const val HTTP_SERVER_ERROR = 500
-private const val CALL_LIST_LIMIT = 50
 private val ACTION_JSON = "application/json; charset=utf-8".toMediaType()
 
 /** Typed failures when a notification action is dispatched. */
@@ -70,9 +70,9 @@ sealed interface CallActionResult {
  */
 class CallActionApi(
     private val client: OkHttpClient,
-) {
+) : CallActions {
     /** Performs [action] for [callSid] using the saved session [baseUrl]/[token]. */
-    suspend fun perform(
+    override suspend fun perform(
         baseUrl: String,
         token: String,
         callSid: String,
@@ -83,51 +83,18 @@ class CallActionApi(
         if ("$cleanBase/calls".toHttpUrlOrNull() == null) {
             return CallActionResult.Failure(CallActionError.InvalidUrl)
         }
-        return try {
-            withContext(Dispatchers.IO) {
-                val callId = callIdHint?.takeIf { isCallId(it) } ?: resolveCallId(cleanBase, token, callSid)
-                if (callId == null) return@withContext CallActionResult.Failure(CallActionError.NotFound)
-                postAction(cleanBase, token, callId, action)
-            }
-        } catch (e: IOException) {
-            CallActionResult.Failure(CallActionError.Network)
+        return when (val lookup = lookupCallId(client, cleanBase, token, callSid, callIdHint)) {
+            is com.drusty.app.data.CallLookupResult.Found -> postAction(cleanBase, token, lookup.callId, action)
+            com.drusty.app.data.CallLookupResult.NotFound -> CallActionResult.Failure(CallActionError.NotFound)
+            com.drusty.app.data.CallLookupResult.Unauthorized -> CallActionResult.Failure(CallActionError.Unauthorized)
+            com.drusty.app.data.CallLookupResult.InvalidUrl -> CallActionResult.Failure(CallActionError.InvalidUrl)
+            com.drusty.app.data.CallLookupResult.Network -> CallActionResult.Failure(CallActionError.Network)
+            is com.drusty.app.data.CallLookupResult.HttpError ->
+                CallActionResult.Failure(CallActionError.Server(lookup.status))
         }
     }
 
-    private fun resolveCallId(
-        baseUrl: String,
-        token: String,
-        callSid: String,
-    ): String? {
-        val url = "$baseUrl/calls?limit=$CALL_LIST_LIMIT".toHttpUrlOrNull() ?: return null
-        val request =
-            Request
-                .Builder()
-                .url(url)
-                .header("Cookie", "$SESSION_COOKIE=$token")
-                .get()
-                .build()
-        return client.newCall(request).execute().use { response ->
-            if (response.isSuccessful) findCallId(response.body?.string().orEmpty(), callSid) else null
-        }
-    }
-
-    private fun findCallId(
-        body: String,
-        callSid: String,
-    ): String? {
-        return try {
-            val calls = JSONObject(body).optJSONArray("calls") ?: return null
-            (0 until calls.length()).firstNotNullOfOrNull { index ->
-                val item = calls.optJSONObject(index) ?: return@firstNotNullOfOrNull null
-                item.optString("id").takeIf { item.optString("call_sid") == callSid && isCallId(it) }
-            }
-        } catch (ignored: JSONException) {
-            null
-        }
-    }
-
-    private fun postAction(
+    private suspend fun postAction(
         baseUrl: String,
         token: String,
         callId: String,
@@ -145,7 +112,13 @@ class CallActionApi(
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .post("{}".toRequestBody(ACTION_JSON))
                 .build()
-        client.newCall(request).execute().use { response -> return parseActionResponse(response) }
+        return try {
+            withContext(Dispatchers.IO) {
+                client.newCall(request).execute().use { response -> parseActionResponse(response) }
+            }
+        } catch (e: IOException) {
+            CallActionResult.Failure(CallActionError.Network)
+        }
     }
 
     private fun parseActionResponse(response: Response): CallActionResult =

@@ -2,6 +2,7 @@ package com.drusty.app.notifications
 
 import androidx.annotation.StringRes
 import com.drusty.app.R
+import com.drusty.app.data.isCallId
 
 /** Notification channel id for urgency alarms (matches T-053 payload). */
 const val ALARM_CHANNEL_ID = "alarms"
@@ -13,7 +14,6 @@ private const val EVENT_CALL_GREETING = "call_greeting"
 private const val EVENT_MODE_DETECTED = "mode_detected"
 private const val EVENT_URGENCY_ALARM = "urgency_alarm"
 private const val MAX_TAG_CHARS = 128
-private val UUID_PATTERN = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 /** Owner action from a call notification, mapped to its T-048 endpoint slug. */
 enum class CallAction(
@@ -30,9 +30,6 @@ enum class CallAction(
         fun fromSlug(slug: String?): CallAction? = entries.firstOrNull { it.slug == slug }
     }
 }
-
-/** Returns true when the value looks like a database call id (UUID). */
-internal fun isCallId(value: String?): Boolean = value != null && UUID_PATTERN.matches(value)
 
 /**
  * Parsed data-only FCM push. Only alias/label/masked copy from the server is

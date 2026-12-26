@@ -9,4 +9,5 @@ object Spacing {
     val Md = 16.dp
     val Lg = 24.dp
     val TouchTarget = 48.dp
+    val CallActionHeight = 56.dp
 }

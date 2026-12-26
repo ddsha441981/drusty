@@ -11,6 +11,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Required for LiveKit's audioswitch transitive (T-068, ADR-023).
+        maven { url = uri("https://jitpack.io") }
     }
 }
 
