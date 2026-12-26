@@ -1,5 +1,9 @@
 package com.drusty.app.di
 
+import com.drusty.app.call.AndroidCallSessionRuntime
+import com.drusty.app.call.AndroidVoiceLegFactory
+import com.drusty.app.call.CallSessionRuntime
+import com.drusty.app.call.VoiceLegFactory
 import com.drusty.app.data.AndroidContactsSource
 import com.drusty.app.data.AuthApi
 import com.drusty.app.data.AuthRepository
@@ -17,13 +21,17 @@ import com.drusty.app.data.PrefsContactsStore
 import com.drusty.app.data.PrefsDigestCache
 import com.drusty.app.data.PrefsSessionStore
 import com.drusty.app.data.SessionStore
+import com.drusty.app.data.VoiceTokenApi
+import com.drusty.app.data.VoiceTokenSource
 import com.drusty.app.notifications.AndroidNotificationSettingsGateway
 import com.drusty.app.notifications.CallActionApi
+import com.drusty.app.notifications.CallActions
 import com.drusty.app.notifications.DefaultFcmTokenProvider
 import com.drusty.app.notifications.FcmTokenProvider
 import com.drusty.app.notifications.FcmTokenStore
 import com.drusty.app.notifications.NotificationSettingsGateway
 import com.drusty.app.notifications.PrefsFcmTokenStore
+import com.drusty.app.ui.call.CallViewModel
 import com.drusty.app.ui.contacts.ContactsViewModel
 import com.drusty.app.ui.digest.DigestViewModel
 import com.drusty.app.ui.login.LoginViewModel
@@ -65,5 +73,10 @@ val appModule =
         single<FcmTokenProvider> { DefaultFcmTokenProvider(androidContext(), get()) }
         single<NotificationSettingsGateway> { AndroidNotificationSettingsGateway(androidContext()) }
         single { CallActionApi(get()) }
+        single<CallActions> { get<CallActionApi>() }
+        single<VoiceTokenSource> { VoiceTokenApi(get()) }
+        single<VoiceLegFactory> { AndroidVoiceLegFactory(androidContext()) }
+        single<CallSessionRuntime> { AndroidCallSessionRuntime(androidContext()) }
         viewModel { NotificationsViewModel(get(), get()) }
+        viewModel { CallViewModel(get(), get(), get(), get(), get()) }
     }
