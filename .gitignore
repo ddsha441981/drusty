@@ -29,6 +29,7 @@ dist/
 .vite/
 
 # ── Kotlin / Android ──
+app/google-services.json
 .gradle/
 **/build/
 local.properties

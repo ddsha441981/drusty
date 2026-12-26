@@ -2,6 +2,8 @@ package com.drusty.app
 
 import android.app.Application
 import com.drusty.app.di.appModule
+import com.drusty.app.notifications.FirebaseSetup
+import com.drusty.app.notifications.ensureNotificationChannels
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
 
@@ -13,5 +15,7 @@ class DrustyApp : Application() {
             androidContext(this@DrustyApp)
             modules(appModule)
         }
+        ensureNotificationChannels(this)
+        FirebaseSetup.initialize(this)
     }
 }

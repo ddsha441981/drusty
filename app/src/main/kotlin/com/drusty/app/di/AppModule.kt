@@ -17,9 +17,17 @@ import com.drusty.app.data.PrefsContactsStore
 import com.drusty.app.data.PrefsDigestCache
 import com.drusty.app.data.PrefsSessionStore
 import com.drusty.app.data.SessionStore
+import com.drusty.app.notifications.AndroidNotificationSettingsGateway
+import com.drusty.app.notifications.CallActionApi
+import com.drusty.app.notifications.DefaultFcmTokenProvider
+import com.drusty.app.notifications.FcmTokenProvider
+import com.drusty.app.notifications.FcmTokenStore
+import com.drusty.app.notifications.NotificationSettingsGateway
+import com.drusty.app.notifications.PrefsFcmTokenStore
 import com.drusty.app.ui.contacts.ContactsViewModel
 import com.drusty.app.ui.digest.DigestViewModel
 import com.drusty.app.ui.login.LoginViewModel
+import com.drusty.app.ui.notifications.NotificationsViewModel
 import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.viewmodel.dsl.viewModel
@@ -53,4 +61,9 @@ val appModule =
         single { DigestApi(get()) }
         single<DigestRepository> { DefaultDigestRepository(get(), get(), get()) }
         viewModel { DigestViewModel(get()) }
+        single<FcmTokenStore> { PrefsFcmTokenStore(androidContext()) }
+        single<FcmTokenProvider> { DefaultFcmTokenProvider(androidContext(), get()) }
+        single<NotificationSettingsGateway> { AndroidNotificationSettingsGateway(androidContext()) }
+        single { CallActionApi(get()) }
+        viewModel { NotificationsViewModel(get(), get()) }
     }

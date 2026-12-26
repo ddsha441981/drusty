@@ -96,7 +96,7 @@ async fn main() {
         }
     }
     let state = Arc::new(state);
-    if let Some(notify) = notify {
+    if let Some(notify) = notify.clone() {
         tokio::spawn(admin_api::digests::run_scheduler(
             state.clone(),
             notify,
@@ -125,6 +125,10 @@ async fn main() {
         bus.clone(),
         policy::OUTBOX_POLL_INTERVAL,
     ));
+    // T-069: deliver call events from the outbox/bus to the owner device.
+    if let Some(notify) = notify {
+        tokio::spawn(policy::NotificationDispatcher::new(notify).run(bus.subscribe()));
+    }
     tokio::spawn(admin_api::summary_job::run(state.clone(), bus.subscribe()));
     let addr_text = std::env::var("ADMIN_API_ADDR").unwrap_or_else(|_| "127.0.0.1:8081".to_owned());
     let addr: SocketAddr = match addr_text.parse() {

@@ -6,4 +6,5 @@ object Routes {
     const val HOME = "home"
     const val CONTACTS = "contacts"
     const val DIGEST = "digest"
+    const val NOTIFICATIONS = "notifications"
 }

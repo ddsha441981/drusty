@@ -9,6 +9,7 @@ import com.drusty.app.ui.contacts.ContactsScreen
 import com.drusty.app.ui.digest.DigestScreen
 import com.drusty.app.ui.home.HomeScreen
 import com.drusty.app.ui.login.LoginScreen
+import com.drusty.app.ui.notifications.NotificationsScreen
 
 /** App navigation graph: login and home, with back stack cleared on each hop. */
 @Composable
@@ -32,6 +33,7 @@ fun DrustyNavHost(navController: NavHostController = rememberNavController()) {
                 },
                 onOpenContacts = { navController.navigate(Routes.CONTACTS) },
                 onOpenDigest = { navController.navigate(Routes.DIGEST) },
+                onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
             )
         }
         composable(Routes.CONTACTS) {
@@ -39,6 +41,9 @@ fun DrustyNavHost(navController: NavHostController = rememberNavController()) {
         }
         composable(Routes.DIGEST) {
             DigestScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.NOTIFICATIONS) {
+            NotificationsScreen(onBack = { navController.popBackStack() })
         }
     }
 }
