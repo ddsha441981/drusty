@@ -96,6 +96,7 @@ private class FakeLeg : VoiceLeg {
     override val events: Flow<VoiceLegEvent> = source
     val connectCalls = mutableListOf<Pair<String, String>>()
     val connectResults = ArrayDeque<Boolean>()
+    var emitDuringConnect: VoiceLegEvent? = null
     var disconnectCount = 0
     var releaseCount = 0
 
@@ -104,6 +105,7 @@ private class FakeLeg : VoiceLeg {
         token: String,
     ): Boolean {
         connectCalls += url to token
+        emitDuringConnect?.let { emit(it) }
         return connectResults.removeFirstOrNull() ?: true
     }
 
@@ -259,6 +261,42 @@ class CallViewModelTest {
             assertEquals(2, tokens.callSids.size)
             assertEquals(CallPhase.FAILED, vm.state.value.phase)
             assertEquals(CallUiError.Network, vm.state.value.error)
+        }
+
+    @Test
+    fun sdkJoinFailureDisconnectDuringFailedConnectDoesNotEndCall() =
+        runTest {
+            tokens.pushSuccess("tok-1")
+            tokens.pushSuccess("tok-2")
+            leg.connectResults += false
+            leg.connectResults += true
+            leg.emitDuringConnect = VoiceLegEvent.Disconnected(recoverable = false)
+            vm.start(launch)
+            vm.answer()
+            assertEquals(CallPhase.RECONNECTING, vm.state.value.phase)
+            advanceUntilIdle()
+            assertEquals(2, tokens.callSids.size)
+            assertEquals(listOf(ROOM_URL to "tok-1", ROOM_URL to "tok-2"), leg.connectCalls)
+            assertEquals(CallPhase.RECONNECTING, vm.state.value.phase)
+            leg.emitDuringConnect = null
+            leg.emit(VoiceLegEvent.Connected)
+            assertEquals(CallPhase.CONNECTED, vm.state.value.phase)
+        }
+
+    @Test
+    fun sdkRemoteDisconnectAfterFailedRetryFailsWithConnectFailed() =
+        runTest {
+            tokens.pushSuccess("tok-1")
+            tokens.pushSuccess("tok-2")
+            leg.connectResults += false
+            leg.connectResults += false
+            leg.emitDuringConnect = VoiceLegEvent.Disconnected(recoverable = false)
+            vm.start(launch)
+            vm.answer()
+            advanceUntilIdle()
+            assertEquals(2, tokens.callSids.size)
+            assertEquals(CallPhase.FAILED, vm.state.value.phase)
+            assertEquals(CallUiError.ConnectFailed, vm.state.value.error)
         }
 
     @Test

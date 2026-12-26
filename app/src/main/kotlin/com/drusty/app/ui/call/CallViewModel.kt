@@ -62,6 +62,7 @@ class CallViewModel(
     private var declineJob: Job? = null
     private var autoRetries = 0
     private var userEnded = false
+    private var joined = false
 
     /** Binds the call payload once and starts collecting leg events. */
     fun start(launch: CallLaunch) {
@@ -83,6 +84,7 @@ class CallViewModel(
         if (current.declining || call == null || !ringing) return
         autoRetries = 0
         userEnded = false
+        joined = false
         workJob?.cancel()
         _state.update { it.copy(phase = nextCallPhase(it.phase, CallLegEvent.AnswerRequested), error = null) }
         runtime.clearNotification(call.callSid)
@@ -188,10 +190,10 @@ class CallViewModel(
                 }
                 is VoiceTokenResult.Success -> {
                     runtime.startForeground(call)
-                    val joined = leg?.connect(minted.token.url, minted.token.token) ?: false
+                    val ok = leg?.connect(minted.token.url, minted.token.token) ?: false
                     if (userEnded) {
                         running = false
-                    } else if (joined) {
+                    } else if (ok) {
                         autoRetries = 0
                         running = false
                     } else if (autoRetries < MAX_AUTO_RETRIES) {
@@ -209,15 +211,18 @@ class CallViewModel(
 
     private fun onLegEvent(event: VoiceLegEvent) {
         val phase = _state.value.phase
+        if (phase == CallPhase.ENDED) return
         when (event) {
             VoiceLegEvent.Connected -> {
                 autoRetries = 0
+                joined = true
                 _state.update {
                     it.copy(phase = nextCallPhase(it.phase, CallLegEvent.Connected), error = null)
                 }
             }
             VoiceLegEvent.Reconnected -> {
                 autoRetries = 0
+                joined = true
                 _state.update {
                     it.copy(phase = nextCallPhase(it.phase, CallLegEvent.Reconnected), error = null)
                 }
@@ -226,7 +231,9 @@ class CallViewModel(
                 _state.update { it.copy(phase = nextCallPhase(it.phase, CallLegEvent.Reconnecting)) }
             }
             is VoiceLegEvent.Disconnected -> {
-                if (phase == CallPhase.CONNECTED || phase == CallPhase.RECONNECTING) {
+                // SDK also fires Disconnected(JOIN_FAILURE) when connect fails; only a
+                // disconnect after a successful join is a remote end / reconnect trigger.
+                if (joined && (phase == CallPhase.CONNECTED || phase == CallPhase.RECONNECTING)) {
                     handleDisconnected(event.recoverable)
                 }
             }
@@ -235,6 +242,7 @@ class CallViewModel(
 
     private fun handleDisconnected(recoverable: Boolean) {
         if (userEnded) return
+        joined = false
         if (!recoverable) {
             terminate(CallLegEvent.EndRequested, null)
         } else {
