@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,6 +7,37 @@ plugins {
     alias(libs.plugins.detekt)
     alias(libs.plugins.ktlint)
 }
+
+val firebaseConfig: Map<String, String> =
+    run {
+        val file = rootProject.file("google-services.json")
+        if (!file.exists()) {
+            mapOf(
+                "appId" to "",
+                "apiKey" to "",
+                "projectId" to "",
+                "senderId" to "",
+                "storageBucket" to "",
+            )
+        } else {
+            val json = JsonSlurper().parse(file) as? Map<*, *> ?: emptyMap<Any, Any>()
+            val projectInfo = json["project_info"] as? Map<*, *> ?: emptyMap<Any, Any>()
+            val client = (json["client"] as? List<*>)?.firstOrNull() as? Map<*, *> ?: emptyMap<Any, Any>()
+            val clientInfo = client["client_info"] as? Map<*, *> ?: emptyMap<Any, Any>()
+            val apiKey =
+                ((client["api_key"] as? List<*>)?.firstOrNull() as? Map<*, *>)
+                    ?.get("current_key") as? String ?: ""
+            mapOf(
+                "appId" to (clientInfo["mobilesdk_app_id"] as? String ?: ""),
+                "apiKey" to apiKey,
+                "projectId" to (projectInfo["project_id"] as? String ?: ""),
+                "senderId" to (projectInfo["project_number"] as? String ?: ""),
+                "storageBucket" to (projectInfo["storage_bucket"] as? String ?: ""),
+            )
+        }
+    }
+
+fun buildConfigString(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 android {
     namespace = "com.drusty.app"
@@ -16,6 +49,15 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "FIREBASE_APP_ID", buildConfigString(firebaseConfig["appId"].orEmpty()))
+        buildConfigField("String", "FIREBASE_API_KEY", buildConfigString(firebaseConfig["apiKey"].orEmpty()))
+        buildConfigField("String", "FIREBASE_PROJECT_ID", buildConfigString(firebaseConfig["projectId"].orEmpty()))
+        buildConfigField("String", "FIREBASE_SENDER_ID", buildConfigString(firebaseConfig["senderId"].orEmpty()))
+        buildConfigField(
+            "String",
+            "FIREBASE_STORAGE_BUCKET",
+            buildConfigString(firebaseConfig["storageBucket"].orEmpty()),
+        )
     }
 
     buildTypes {
@@ -31,6 +73,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     lint {
@@ -84,6 +127,8 @@ dependencies {
     implementation(libs.koin.androidx.compose)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

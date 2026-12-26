@@ -1,13 +1,18 @@
-//! FCM HTTP v1 message rendering (T-047, T-053).
+//! FCM HTTP v1 message rendering (T-047, T-053, T-069).
 //!
-//! `call_sid` is set as both `notification.tag` and the Android notification
-//! tag so a `ModeDetected` push with `data.update = "true"` updates the same
-//! notification in place (Android update semantics, T-069). Alarm pushes
-//! (`data.channel = "alarms"`) use a distinct `{call_sid}-alarm` tag so they
-//! do not replace the incoming-call notification, and set
-//! `android.notification.channel_id = "alarms"` plus
-//! `notification_priority = "PRIORITY_MAX"` (Android 8+ requires the app to
-//! create that channel before FCM renders it; T-069).
+//! Messages are rendered **data-only** (`message.data` + `android.priority =
+//! high`) so the Android companion app always receives them in
+//! `FirebaseMessagingService.onMessageReceived` — including while backgrounded
+//! — and can draw its own notification channels, action buttons and in-place
+//! updates. A top-level `notification` block would make the Firebase SDK draw
+//! the tray notification itself (no actions, no alarm channel control).
+//!
+//! `data.tag` is `call_sid` for greeting/mode updates (same tag replaces the
+//! notification in place) and `{call_sid}-alarm` for urgency alarms (distinct
+//! tag on the `alarms` channel). `data.channel = "alarms"` marks alarm pushes;
+//! `data.title` / `data.body` carry the display copy.
+
+use std::collections::BTreeMap;
 
 use ports::notify::{Notification, ALARM_CHANNEL};
 use serde_json::{json, Value};
@@ -23,27 +28,16 @@ pub fn render_message(device_token: &str, notification: &Notification) -> Value 
     } else {
         notification.call_sid.clone()
     };
-    let android_notification = if alarm {
-        json!({
-            "tag": tag,
-            "channel_id": ALARM_CHANNEL,
-            "notification_priority": "PRIORITY_MAX",
-        })
-    } else {
-        json!({ "tag": tag })
-    };
+    let mut data: BTreeMap<String, String> = notification.data.clone();
+    data.insert("title".to_owned(), notification.title.clone());
+    data.insert("body".to_owned(), notification.body.clone());
+    data.insert("tag".to_owned(), tag);
     json!({
         "message": {
             "token": device_token,
-            "notification": {
-                "title": notification.title,
-                "body": notification.body,
-                "tag": tag.clone(),
-            },
-            "data": notification.data,
+            "data": data,
             "android": {
                 "priority": "high",
-                "notification": android_notification,
             },
         }
     })
@@ -54,7 +48,6 @@ mod tests {
     use super::*;
     use ports::notify::Notification;
     use ports::pii_vault::TenantId;
-    use std::collections::BTreeMap;
     use std::io::Write;
     use uuid::Uuid;
 
@@ -73,23 +66,25 @@ mod tests {
     }
 
     #[test]
-    fn message_carries_update_tag_and_high_priority() {
+    fn message_is_data_only_with_title_body_and_call_sid_tag() {
         let value = render_message("device-tok", &sample());
         let message = &value["message"];
         assert_eq!(message["token"], "device-tok");
-        assert_eq!(message["notification"]["tag"], "CA123");
+        assert!(message.get("notification").is_none());
+        assert!(message["android"].get("notification").is_none());
         assert_eq!(message["android"]["priority"], "high");
-        assert_eq!(message["android"]["notification"]["tag"], "CA123");
+        assert_eq!(message["data"]["title"], "Incoming call — mode: Interview");
+        assert_eq!(message["data"]["body"], "Family · CALLER-4 · 97xxxx3435");
+        assert_eq!(message["data"]["tag"], "CA123");
         assert_eq!(message["data"]["update"], "true");
         assert_eq!(message["data"]["mode"], "interview");
-        assert_eq!(
-            message["notification"]["title"],
-            "Incoming call — mode: Interview"
-        );
+        assert_eq!(message["data"]["event"], "mode_detected");
+        let rendered = value.to_string();
+        write_line(&format!("greeting payload: {rendered}"));
     }
 
     #[test]
-    fn alarm_payload_uses_alarms_channel_max_priority_and_distinct_tag() {
+    fn alarm_data_uses_alarm_channel_and_distinct_tag() {
         let mut data = BTreeMap::new();
         data.insert("call_sid".to_owned(), "CA123".to_owned());
         data.insert("event".to_owned(), "urgency_alarm".to_owned());
@@ -105,21 +100,16 @@ mod tests {
         };
         let value = render_message("device-tok", &notification);
         let message = &value["message"];
-        assert_eq!(message["notification"]["tag"], "CA123-alarm");
+        assert!(message.get("notification").is_none());
+        assert!(message["android"].get("notification").is_none());
         assert_eq!(message["android"]["priority"], "high");
-        assert_eq!(message["android"]["notification"]["tag"], "CA123-alarm");
-        assert_eq!(
-            message["android"]["notification"]["channel_id"],
-            ALARM_CHANNEL
-        );
-        assert_eq!(
-            message["android"]["notification"]["notification_priority"],
-            "PRIORITY_MAX"
-        );
+        assert_eq!(message["data"]["tag"], "CA123-alarm");
         assert_eq!(message["data"]["channel"], ALARM_CHANNEL);
+        assert_eq!(message["data"]["event"], "urgency_alarm");
         assert_eq!(message["data"]["call_sid"], "CA123");
         assert_eq!(message["data"]["urgency"], "high");
-        assert_eq!(message["notification"]["title"], "Urgency alarm — High");
+        assert_eq!(message["data"]["title"], "Urgency alarm — High");
+        assert_eq!(message["data"]["body"], "Family · CALLER-4 · 97xxxx3435");
         let rendered = value.to_string();
         write_line(&format!("alarm payload: {rendered}"));
     }

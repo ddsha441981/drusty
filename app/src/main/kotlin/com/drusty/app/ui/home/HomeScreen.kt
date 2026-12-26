@@ -28,6 +28,7 @@ fun HomeScreen(
     onLoggedOut: () -> Unit,
     onOpenContacts: () -> Unit,
     onOpenDigest: () -> Unit,
+    onOpenNotifications: () -> Unit,
     repository: AuthRepository = koinInject(),
 ) {
     val session = remember { repository.savedSession() }
@@ -67,6 +68,13 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth().heightIn(min = Spacing.TouchTarget),
             ) {
                 Text(stringResource(R.string.home_digest_button))
+            }
+            Spacer(Modifier.height(Spacing.Sm))
+            Button(
+                onClick = onOpenNotifications,
+                modifier = Modifier.fillMaxWidth().heightIn(min = Spacing.TouchTarget),
+            ) {
+                Text(stringResource(R.string.home_notifications_button))
             }
             Spacer(Modifier.height(Spacing.Sm))
             Button(
